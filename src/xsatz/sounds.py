@@ -388,19 +388,39 @@ def _open_hi_hats(
         result.open_hi_hats += 1
 
 
+def _bar_lengths(root: ET.Element) -> list[Fraction]:
+    """The length of every measure in quarters, the longest over all parts.
+
+    A part may leave a measure empty, so its own measures do not tell where the next one
+    starts.
+    """
+    lengths: list[Fraction] = []
+    for part in root.findall("part"):
+        divisions = 1
+        for index, measure in enumerate(part.findall("measure")):
+            divisions = _divisions(measure, divisions)
+            length = _timeline(measure, divisions)[1]
+            if index < len(lengths):
+                lengths[index] = max(lengths[index], length)
+            else:
+                lengths.append(length)
+    return lengths
+
+
 def first_sound(root: ET.Element) -> Fraction | None:
     """Where the first note of a pitched part starts, in quarters from the start."""
+    lengths = _bar_lengths(root)
     first = None
     for part in root.findall("part"):
         if _is_percussion(part):
             continue
         offset = Fraction(0)
         divisions = 1
-        for measure in part.findall("measure"):
+        for measure, length in zip(part.findall("measure"), lengths, strict=False):
             if first is not None and offset >= first:
                 break
             divisions = _divisions(measure, divisions)
-            notes, length = _timeline(measure, divisions)
+            notes, _ = _timeline(measure, divisions)
             starts = [start for start, note in notes if note.find("rest") is None]
             if starts:
                 start = offset + min(starts)
@@ -497,7 +517,7 @@ def count_in(root: ET.Element, result: SoundsResult, settings: CountIn) -> None:
         slow = beat * 3
     else:
         slow = beat * 2 if beats % 2 == 0 else beat
-    pickup = max(_timeline(first, _divisions(first, divisions))[1] for first in firsts)
+    pickup = _bar_lengths(root)[0]
     missing = bar - pickup if 0 < pickup < bar else Fraction(0)
     start = first_sound(root)
     lead_in = bar if start is None else min(missing + start, bar)
@@ -542,6 +562,7 @@ def _count_in_part(
 
     Returns every measure with its length in quarters and its divisions.
     """
+    lengths = _bar_lengths(root)
     part_list = root.find("part-list")
     score_part = ET.SubElement(part_list, "score-part", {"id": COUNT_IN_ID})
     ET.SubElement(score_part, "part-name").text = COUNT_IN_NAME
@@ -554,9 +575,10 @@ def _count_in_part(
     part = ET.SubElement(root, "part", {"id": COUNT_IN_ID})
     measures = []
     divisions = 1
-    for index, source in enumerate(template.findall("measure")):
+    for index, (source, length) in enumerate(
+        zip(template.findall("measure"), lengths, strict=False)
+    ):
         divisions = _divisions(source, divisions)
-        _, length = _timeline(source, divisions)
         measure = ET.SubElement(part, "measure", dict(source.attrib))
         own = source.find("attributes")
         if own is not None or index == 0:
