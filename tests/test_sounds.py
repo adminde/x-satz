@@ -1,6 +1,8 @@
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 
+import pytest
+
 from xsatz.sounds import (
     COUNT_IN_ID,
     HAND_CLAP,
@@ -12,6 +14,7 @@ from xsatz.sounds import (
     Sound,
     SoundsResult,
     _steps,
+    _timeline,
     count_in,
     drum_keys,
     first_sound,
@@ -239,6 +242,93 @@ def test_music_on_the_first_beat_gets_two_bars_of_count_in():
     assert _keys(root)[f"{COUNT_IN_ID}-I"] == 76
     loud = root.find(f"part[@id='{COUNT_IN_ID}']/measure/direction/direction-type/dynamics")
     assert loud.find("ff") is not None
+
+
+def _note(duration: int) -> str:
+    return (
+        f"<note><pitch><step>E</step><octave>5</octave></pitch><duration>{duration}</duration>"
+        "<voice>1</voice></note>"
+    )
+
+
+def _rest_of(duration: int) -> str:
+    return f"<note><rest/><duration>{duration}</duration><voice>1</voice></note>"
+
+
+def _metre(beats: int, beat_type: int, first: str, implicit: bool) -> str:
+    """A part in ``beats``/``beat_type`` with ``first`` as its first measure and a full bar.
+
+    The divisions are 2, so an eighth lasts 1.
+    """
+    bar = beats * 8 // beat_type
+    number, flag = ("0", ' implicit="yes"') if implicit else ("1", "")
+    return (
+        f'<part id="P1"><measure number="{number}"{flag}><attributes><divisions>2</divisions>'
+        f"<time><beats>{beats}</beats><beat-type>{beat_type}</beat-type></time>"
+        f"<clef><sign>G</sign><line>2</line></clef></attributes>{first}</measure>"
+        f'<measure number="{int(number) + 1}">{_note(bar)}</measure></part>'
+    )
+
+
+def _before_first_note(root: ET.Element) -> list[Fraction]:
+    """How many quarters before the first note of a pitched part every click starts."""
+    first = first_sound(root)
+    part = root.find(f"part[@id='{COUNT_IN_ID}']")
+    offset = Fraction(0)
+    starts = []
+    for measure in part.findall("measure"):
+        notes, length = _timeline(measure, 2)
+        starts += [offset + s for s, n in notes if n.find("unpitched") is not None]
+        offset += length
+    return [first - start for start in starts]
+
+
+@pytest.mark.parametrize(
+    ("beats", "beat_type", "first", "clicks", "before"),
+    [
+        # "1 - 2 - 1 2 3", then the pickup on 4.
+        (4, 4, _note(2), [[4, 4], [2, 2, 2], [], []], [7, 5, 3, 2, 1]),
+        # "1 2 3 1 2", then the pickup on 3.
+        (3, 4, _note(2), [[2, 2, 2], [2, 2], [], []], [5, 4, 3, 2, 1]),
+        # "1 - 2 - 1 2 3 4", then the pickup on 4+.
+        (4, 4, _note(1), [[4, 4], [2, 2, 2, 1], [], []], [7.5, 5.5, 3.5, 2.5, 1.5, 0.5]),
+        # A pickup that starts with a rest goes on counting up to its first note on 4.
+        (4, 4, _rest_of(2) + _note(2), [[4, 4], [2, 2], [2], []], [7, 5, 3, 2, 1]),
+        # "1 - 2 - 1 2 3 4 5", then the pickup on 6.
+        (6, 8, _note(1), [[3, 3], [1, 1, 1, 1, 1], [], []], [5.5, 4, 2.5, 2, 1.5, 1, 0.5]),
+    ],
+)
+def test_a_short_pickup_bar_is_counted_up_to_its_place_in_the_metre(
+    beats, beat_type, first, clicks, before
+):
+    root = _score(_part("P1", "brass.trumpet.c"), _metre(beats, beat_type, first, True))
+    result = SoundsResult()
+
+    count_in(root, result, CountIn())
+
+    assert _clicks(root) == clicks
+    assert _before_first_note(root) == [Fraction(b) for b in before]
+    assert (result.count_in_bars, result.count_in_clicks) == (2, sum(map(len, clicks)))
+    measures = root.find("part[@id='P1']").findall("measure")
+    assert [(m.get("number"), m.get("implicit")) for m in measures] == [
+        ("-2", "yes"),
+        ("-1", "yes"),
+        ("0", "yes"),
+        ("1", None),
+    ]
+
+
+def test_compound_metre_counts_dotted_quarters_then_eighths():
+    root = _score(_part("P1", "brass.trumpet.c"), _metre(6, 8, _note(6), False))
+    result = SoundsResult()
+
+    count_in(root, result, CountIn())
+
+    # "1 - 2 -" in dotted quarters, then "1 2 3 4 5 6" in eighths.
+    assert _clicks(root) == [[3, 3], [1] * 6, [], []]
+    assert _before_first_note(root) == [Fraction(b, 2) for b in (12, 9, 6, 5, 4, 3, 2, 1)]
+    slow = root.find(f"part[@id='{COUNT_IN_ID}']/measure/note")
+    assert (slow.findtext("type"), slow.find("dot") is not None) == ("quarter", True)
 
 
 def test_prepare_sounds_runs_every_step():

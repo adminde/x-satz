@@ -50,10 +50,11 @@ STEPS = "CDEFGAB"
 COUNT_IN_ID = "XSATZ-COUNT-IN"
 COUNT_IN_NAME = "Count-in"
 TYPES = {
-    Fraction(1, 2): "eighth",
-    Fraction(1): "quarter",
-    Fraction(2): "half",
-    Fraction(4): "whole",
+    Fraction(1, 2): ("eighth", 0),
+    Fraction(1): ("quarter", 0),
+    Fraction(3, 2): ("quarter", 1),
+    Fraction(2): ("half", 0),
+    Fraction(4): ("whole", 0),
 }
 
 
@@ -409,13 +410,21 @@ def first_sound(root: ET.Element) -> Fraction | None:
     return first
 
 
+def _type(note: ET.Element, length: Fraction) -> None:
+    if length in TYPES:
+        name, dots = TYPES[length]
+        ET.SubElement(note, "type").text = name
+        for _ in range(dots):
+            ET.SubElement(note, "dot")
+
+
 def _rest(length: Fraction, divisions: int, whole: bool) -> ET.Element:
     note = ET.Element("note")
     ET.SubElement(note, "rest", {"measure": "yes"} if whole else {})
     ET.SubElement(note, "duration").text = str(int(length * divisions))
     ET.SubElement(note, "voice").text = "1"
-    if not whole and length in TYPES:
-        ET.SubElement(note, "type").text = TYPES[length]
+    if not whole:
+        _type(note, length)
     return note
 
 
@@ -427,31 +436,52 @@ def _click(length: Fraction, divisions: int) -> ET.Element:
     ET.SubElement(note, "duration").text = str(int(length * divisions))
     ET.SubElement(note, "instrument", {"id": f"{COUNT_IN_ID}-I"})
     ET.SubElement(note, "voice").text = "1"
-    if length in TYPES:
-        ET.SubElement(note, "type").text = TYPES[length]
+    _type(note, length)
     return note
 
 
-def _fill(measure: ET.Element, step: Fraction, count: int, length: Fraction, divisions: int) -> int:
-    """``count`` clicks of ``step`` quarters, then a rest to the end of the measure."""
-    for _ in range(count):
-        measure.append(_click(step, divisions))
-    rest = length - count * step
+def _fill(
+    measure: ET.Element,
+    step: Fraction,
+    start: Fraction,
+    stop: Fraction,
+    length: Fraction,
+    divisions: int,
+) -> int:
+    """Clicks on every ``step`` of the metre before ``stop``, rests in between.
+
+    ``start`` and ``stop`` count quarters from the start of the bar of the metre, so a
+    measure that begins in the middle of that bar clicks on the steps of the whole bar. A
+    click lasts one step or up to the end of the measure.
+    """
+    position = Fraction(0)
+    click = -(-start // step) * step - start
+    count = 0
+    while click < length and start + click < stop:
+        if click > position:
+            measure.append(_rest(click - position, divisions, whole=False))
+        position = min(click + step, length)
+        measure.append(_click(position - click, divisions))
+        count += 1
+        click += step
     if count == 0:
         measure.append(_rest(length, divisions, whole=True))
-    elif rest > 0:
-        measure.append(_rest(rest, divisions, whole=False))
+    elif position < length:
+        measure.append(_rest(length - position, divisions, whole=False))
     return count
 
 
 def count_in(root: ET.Element, result: SoundsResult, settings: CountIn) -> None:
     """Count in on a part of its own: "1 - 2 - 1 2 3 4" in 4/4.
 
-    The count-in is a bar of clicks on every second beat, then a bar of clicks on every beat
-    up to the first note of a pitched part. When the first bar is silent at its start, its
-    own beats count in and one bar is added before it. When the music starts on its first
-    beat, two bars are added. The added bars are not counted, so the bar numbers stay those
-    of the parts, and the first one carries the tempo of the first bar.
+    The count-in is a slow bar of clicks on every second beat, in compound metre on every
+    dotted beat, then a bar of clicks on every beat up to the first note of a pitched part.
+    When the first bar is silent at its start, its own beats count in and one bar is added
+    before it. When the music starts on its first beat, two bars are added. A first bar
+    shorter than its metre is a pickup: before it come the slow bar and a short bar of the
+    missing beats, which together with the pickup count as the bar of beats. The added bars
+    are not counted, so the bar numbers stay those of the parts, and the first one carries
+    the tempo of the first bar.
     """
     parts = root.findall("part")
     firsts = [part.find("measure") for part in parts]
@@ -463,38 +493,45 @@ def count_in(root: ET.Element, result: SoundsResult, settings: CountIn) -> None:
     beat_type = int(attributes.findtext("time/beat-type") or 4) if attributes is not None else 4
     beat = Fraction(4, beat_type)
     bar = beats * beat
+    if beat_type >= 8 and beats > 3 and beats % 3 == 0:
+        slow = beat * 3
+    else:
+        slow = beat * 2 if beats % 2 == 0 else beat
+    pickup = max(_timeline(first, _divisions(first, divisions))[1] for first in firsts)
+    missing = bar - pickup if 0 < pickup < bar else Fraction(0)
     start = first_sound(root)
-    lead_in = bar if start is None else min(start, bar)
-    added = 1 if lead_in > 0 else 2
+    lead_in = bar if start is None else min(missing + start, bar)
+    if missing:
+        lengths = [bar, missing]
+    elif lead_in == 0:
+        lengths, lead_in = [bar, bar], bar
+    else:
+        lengths = [bar]
+    number = firsts[0].get("number", "1")
+    number = int(number) if number.lstrip("-").isdigit() else 1
     tempo = next((s.get("tempo") for s in firsts[0].iter("sound") if s.get("tempo")), None)
 
     for part, first in zip(parts, firsts, strict=True):
         own = first.find("attributes")
-        for index in range(added):
-            measure = ET.Element("measure", {"number": str(index - added + 1), "implicit": "yes"})
+        for index, length in enumerate(lengths):
+            added = str(number - len(lengths) + index)
+            measure = ET.Element("measure", {"number": added, "implicit": "yes"})
             if own is not None:
                 measure.append(copy.deepcopy(own))
             if tempo and index == 0 and part is parts[0]:
                 ET.SubElement(measure, "sound", {"tempo": tempo})
-            measure.append(_rest(bar, _divisions(first, divisions), whole=True))
+            measure.append(_rest(length, _divisions(first, divisions), whole=True))
             part.insert(index, measure)
 
-    slow = beat * 2 if beats % 2 == 0 else beat
     total = 0
-    measures = _count_in_part(root, parts[0], settings)
-    for index, (measure, length, divs) in enumerate(measures):
+    offset = Fraction(0)
+    for index, (measure, length, divs) in enumerate(_count_in_part(root, parts[0], settings)):
         if index == 0:
-            total += _fill(measure, slow, int(length / slow), length, divs)
-        elif index == 1 and added == 2:
-            total += _fill(measure, beat, int(length / beat), length, divs)
-        elif index == 1:
-            count = 0
-            while count * beat < lead_in and (count + 1) * beat <= length:
-                count += 1
-            total += _fill(measure, beat, count, length, divs)
-        else:
-            _fill(measure, beat, 0, length, divs)
-    result.count_in_bars = added
+            total += _fill(measure, slow, Fraction(0), length, length, divs)
+            continue
+        total += _fill(measure, beat, offset, lead_in, length, divs)
+        offset += length
+    result.count_in_bars = len(lengths)
     result.count_in_clicks = total
 
 
