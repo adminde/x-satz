@@ -7,13 +7,14 @@ its combined directions lose rehearsal marks, and its metadata hold placeholders
 from __future__ import annotations
 
 import copy
+import math
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from xsatz import __version__
-from xsatz.xmlinfo import load
+from xsatz.xmlinfo import bar_lengths, load, measure_divisions, set_divisions, timeline
 
 DOCTYPE = (
     '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" '
@@ -45,6 +46,7 @@ class PrepareResult:
     percussion_keys_hidden: int = 0
     percussion_channels_added: int = 0
     names_stripped: int = 0
+    empty_measures_filled: int = 0
     groups_added: int = 0
     page_layout_from_style: bool = False
     fonts_from_style: int = 0
@@ -162,6 +164,36 @@ def _split_directions(root: ET.Element) -> int:
         mark.text = (mark.text or "").strip()
         mark.set("font-weight", mark.get("font-weight", "bold"))
     return split
+
+
+def _fill_empty_measures(root: ET.Element) -> int:
+    """Give every measure that a part leaves without notes a rest as long as the measure.
+
+    MuseScore engraves and plays a measure as a full bar of its metre as soon as one part
+    leaves it empty, so a pickup became a whole bar. A grace note takes no time and does
+    not keep the measure short. A measure that is empty in every part stays as it is.
+    """
+    lengths = bar_lengths(root)
+    filled = 0
+    for part in root.findall("part"):
+        measures = part.findall("measure")
+        divisions = 1
+        for index, (measure, length) in enumerate(zip(measures, lengths, strict=False)):
+            divisions = measure_divisions(measure, divisions)
+            if not length or timeline(measure, divisions)[1]:
+                continue
+            fine = math.lcm(divisions, length.denominator)
+            if fine != divisions:
+                set_divisions(measure, fine)
+                if index + 1 < len(measures):
+                    following = measures[index + 1]
+                    set_divisions(following, measure_divisions(following, divisions))
+            rest = ET.SubElement(measure, "note")
+            ET.SubElement(rest, "rest", {"measure": "yes"})
+            ET.SubElement(rest, "duration").text = str(int(length * fine))
+            ET.SubElement(rest, "voice").text = "1"
+            filled += 1
+    return filled
 
 
 def _percussion_parts(root: ET.Element) -> list[ET.Element]:
@@ -470,6 +502,7 @@ def prepare(
     result.credits_removed = _remove_credits(root)
     _write_metadata(root, titles)
     result.directions_split = _split_directions(root)
+    result.empty_measures_filled = _fill_empty_measures(root)
     result.font_sizes_dropped = _drop_default_font_sizes(root)
     result.percussion_channels_added = _percussion_channel(root)
     result.kit_entries = _kit_entries(root)
