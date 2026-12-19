@@ -297,3 +297,81 @@ def test_text_font_comes_from_the_style(tmp_path):
     }
     assert [e for part in root.findall("part") for e in part.iter() if e.get("font-family")] == []
     assert result.fonts_from_style == 3
+
+
+def _bars(tmp_path, *parts: list):
+    """Prepare two or more parts in 4/4, each given as the contents of its measures."""
+    attributes = (
+        "<attributes><divisions>{}</divisions><time><beats>4</beats><beat-type>4</beat-type>"
+        "</time><clef><sign>G</sign><line>2</line></clef></attributes>"
+    )
+    score_parts = "".join(
+        f'<score-part id="P{i}"><part-name>P{i}</part-name></score-part>'
+        for i in range(1, len(parts) + 1)
+    )
+    bodies = ""
+    for i, (divisions, *measures) in enumerate(parts, 1):
+        bars = "".join(
+            f'<measure number="{n}">{attributes.format(divisions) if n == 0 else ""}{m}</measure>'
+            for n, m in enumerate(measures)
+        )
+        bodies += f'<part id="P{i}">{bars}</part>'
+    path = tmp_path / "bars.musicxml"
+    path.write_text(
+        f'<score-partwise version="4.0"><part-list>{score_parts}</part-list>{bodies}'
+        "</score-partwise>",
+        encoding="utf-8",
+    )
+    target = tmp_path / "prepared.musicxml"
+    result = prepare(path, target)
+    return result, ET.parse(target).getroot()
+
+
+def _n(duration):
+    return (
+        f"<note><pitch><step>G</step><octave>4</octave></pitch><duration>{duration}</duration>"
+        "<voice>1</voice></note>"
+    )
+
+
+def _measure_rest(root, part_id, number):
+    measure = root.find(f"part[@id='{part_id}']/measure[@number='{number}']")
+    rest = measure.find("note")
+    if rest is None or rest.find("rest") is None:
+        return None
+    return rest.find("rest").get("measure"), rest.findtext("duration")
+
+
+def test_a_measure_a_part_leaves_empty_gets_a_rest_as_long_as_the_measure(tmp_path):
+    result, root = _bars(
+        tmp_path,
+        [2, "", _n(8), ""],
+        [2, _n(1), _n(8), _n(8)],
+    )
+
+    assert result.empty_measures_filled == 2
+    # The eighth pickup and a full bar in the middle of the piece.
+    assert _measure_rest(root, "P1", 0) == ("yes", "1")
+    assert _measure_rest(root, "P1", 2) == ("yes", "8")
+    assert len(root.find("part[@id='P2']/measure[@number='0']").findall("note")) == 1
+
+
+def test_an_empty_measure_divides_finely_enough_for_its_rest(tmp_path):
+    result, root = _bars(tmp_path, [1, "", _n(4)], [2, _n(1), _n(8)])
+
+    assert result.empty_measures_filled == 1
+    assert _measure_rest(root, "P1", 0) == ("yes", "1")
+    measures = root.find("part[@id='P1']").findall("measure")
+    # The pickup counts eighths, the next bar quarters again as the part wrote them.
+    assert [m.findtext("attributes/divisions") for m in measures] == ["2", "1"]
+    assert measures[1].findtext("note/duration") == "4"
+
+
+def test_measures_with_rests_forwards_or_nothing_in_any_part_stay_as_they_are(tmp_path):
+    forward = "<forward><duration>8</duration></forward>"
+    rest = "<note><rest/><duration>8</duration><voice>1</voice></note>"
+    result, root = _bars(tmp_path, [2, rest, forward, ""], [2, _n(8), _n(8), ""])
+
+    assert result.empty_measures_filled == 0
+    part = root.find("part[@id='P1']")
+    assert [len(m.findall("note")) for m in part.findall("measure")] == [1, 0, 0]

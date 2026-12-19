@@ -1,5 +1,6 @@
 """Overview of a MusicXML file: layout defaults, credits, parts, breaks, lyrics and
-fingerings. Shows what Dorico actually exports."""
+fingerings. Shows what Dorico actually exports. Also the timing of measures that the
+stages before MuseScore share."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 
 
@@ -108,3 +110,65 @@ def format_info(info: ScoreInfo) -> str:
         detail = "  ".join(f"{k}: {v}" for k, v in p.counts.items() if v)
         lines.append(f"- {p.name:<22} measures {p.measures:>4}  {detail}")
     return "\n".join(lines)
+
+
+def timeline(
+    measure: ET.Element, divisions: int
+) -> tuple[list[tuple[Fraction, ET.Element]], Fraction]:
+    """Start of every note of a measure in quarters, and the length of the measure."""
+    position = last = longest = Fraction(0)
+    notes = []
+    for child in measure:
+        if child.tag not in ("note", "backup", "forward"):
+            continue
+        duration = Fraction(int(child.findtext("duration") or 0), divisions)
+        if child.tag == "backup":
+            position -= duration
+            continue
+        if child.tag == "forward":
+            position += duration
+        elif child.find("chord") is not None:
+            notes.append((last, child))
+        else:
+            notes.append((position, child))
+            last = position
+            position += duration
+        longest = max(longest, position)
+    return notes, longest
+
+
+def measure_divisions(measure: ET.Element, current: int) -> int:
+    """The divisions of a quarter from ``measure`` on, ``current`` unless it sets new ones."""
+    return int(measure.findtext("attributes/divisions") or current)
+
+
+def set_divisions(measure: ET.Element, value: int) -> None:
+    """Let ``measure`` divide a quarter into ``value``, in attributes of its own if needed."""
+    attributes = measure.find("attributes")
+    if attributes is None:
+        attributes = ET.Element("attributes")
+        measure.insert(0, attributes)
+    element = attributes.find("divisions")
+    if element is None:
+        element = ET.Element("divisions")
+        attributes.insert(0, element)
+    element.text = str(value)
+
+
+def bar_lengths(root: ET.Element) -> list[Fraction]:
+    """The length of every measure in quarters, the longest over all parts.
+
+    A part may leave a measure empty, so its own measures do not tell where the next one
+    starts.
+    """
+    lengths: list[Fraction] = []
+    for part in root.findall("part"):
+        divisions = 1
+        for index, measure in enumerate(part.findall("measure")):
+            divisions = measure_divisions(measure, divisions)
+            length = timeline(measure, divisions)[1]
+            if index < len(lengths):
+                lengths[index] = max(lengths[index], length)
+            else:
+                lengths.append(length)
+    return lengths

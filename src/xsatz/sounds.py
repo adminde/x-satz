@@ -15,6 +15,8 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 
+from xsatz.xmlinfo import bar_lengths, measure_divisions, set_divisions, timeline
+
 # General MIDI drum keys, counted from 0, by MusicXML instrument sound.
 DRUM_KEYS = {
     "metal.cymbal.splash": 55,
@@ -227,35 +229,6 @@ def transpose_to_sounding(root: ET.Element, transpose: dict[str, int]) -> list[s
     return changed
 
 
-def _timeline(
-    measure: ET.Element, divisions: int
-) -> tuple[list[tuple[Fraction, ET.Element]], Fraction]:
-    """Start of every note of a measure in quarters, and the length of the measure."""
-    position = last = longest = Fraction(0)
-    notes = []
-    for child in measure:
-        if child.tag not in ("note", "backup", "forward"):
-            continue
-        duration = Fraction(int(child.findtext("duration") or 0), divisions)
-        if child.tag == "backup":
-            position -= duration
-            continue
-        if child.tag == "forward":
-            position += duration
-        elif child.find("chord") is not None:
-            notes.append((last, child))
-        else:
-            notes.append((position, child))
-            last = position
-            position += duration
-        longest = max(longest, position)
-    return notes, longest
-
-
-def _divisions(measure: ET.Element, current: int) -> int:
-    return int(measure.findtext("attributes/divisions") or current)
-
-
 def _position(note: ET.Element) -> int:
     step = note.findtext("unpitched/display-step") or "B"
     octave = int(note.findtext("unpitched/display-octave") or 4)
@@ -389,28 +362,9 @@ def _open_hi_hats(
         result.open_hi_hats += 1
 
 
-def _bar_lengths(root: ET.Element) -> list[Fraction]:
-    """The length of every measure in quarters, the longest over all parts.
-
-    A part may leave a measure empty, so its own measures do not tell where the next one
-    starts.
-    """
-    lengths: list[Fraction] = []
-    for part in root.findall("part"):
-        divisions = 1
-        for index, measure in enumerate(part.findall("measure")):
-            divisions = _divisions(measure, divisions)
-            length = _timeline(measure, divisions)[1]
-            if index < len(lengths):
-                lengths[index] = max(lengths[index], length)
-            else:
-                lengths.append(length)
-    return lengths
-
-
 def first_sound(root: ET.Element) -> Fraction | None:
     """Where the first note of a pitched part starts, in quarters from the start."""
-    lengths = _bar_lengths(root)
+    lengths = bar_lengths(root)
     first = None
     for part in root.findall("part"):
         if _is_percussion(part):
@@ -420,8 +374,8 @@ def first_sound(root: ET.Element) -> Fraction | None:
         for measure, length in zip(part.findall("measure"), lengths, strict=False):
             if first is not None and offset >= first:
                 break
-            divisions = _divisions(measure, divisions)
-            notes, _ = _timeline(measure, divisions)
+            divisions = measure_divisions(measure, divisions)
+            notes, _ = timeline(measure, divisions)
             starts = [start for start, note in notes if note.find("rest") is None]
             if starts:
                 start = offset + min(starts)
@@ -502,14 +456,6 @@ def _fine_divisions(root: ET.Element, *steps: Fraction) -> int:
     return value
 
 
-def _set_divisions(attributes: ET.Element, value: int) -> None:
-    element = attributes.find("divisions")
-    if element is None:
-        element = ET.Element("divisions")
-        attributes.insert(0, element)
-    element.text = str(value)
-
-
 def count_in(root: ET.Element, result: SoundsResult, settings: CountIn) -> None:
     """Count in on a part of its own: "1 - 2 - 1 2 3 4" in 4/4.
 
@@ -528,7 +474,7 @@ def count_in(root: ET.Element, result: SoundsResult, settings: CountIn) -> None:
     if not parts or any(first is None for first in firsts):
         return
     attributes = firsts[0].find("attributes")
-    divisions = _divisions(firsts[0], 1)
+    divisions = measure_divisions(firsts[0], 1)
     beats = int(attributes.findtext("time/beats") or 4) if attributes is not None else 4
     beat_type = int(attributes.findtext("time/beat-type") or 4) if attributes is not None else 4
     beat = Fraction(4, beat_type)
@@ -537,7 +483,7 @@ def count_in(root: ET.Element, result: SoundsResult, settings: CountIn) -> None:
         slow = beat * 3
     else:
         slow = beat * 2 if beats % 2 == 0 else beat
-    pickup = _bar_lengths(root)[0]
+    pickup = bar_lengths(root)[0]
     missing = bar - pickup if 0 < pickup < bar else Fraction(0)
     start = first_sound(root)
     lead_in = bar if start is None else min(missing + start, bar)
@@ -553,18 +499,14 @@ def count_in(root: ET.Element, result: SoundsResult, settings: CountIn) -> None:
     fine = _fine_divisions(root, beat, slow)
 
     for part, first in zip(parts, firsts, strict=True):
-        own = first.find("attributes")
-        if own is None:
-            own = ET.Element("attributes")
-            first.insert(0, own)
         # The first bar keeps its own divisions after the finer ones of the added bars.
-        _set_divisions(own, _divisions(first, divisions))
+        set_divisions(first, measure_divisions(first, divisions))
+        own = first.find("attributes")
         for index, length in enumerate(lengths):
             added = str(number - len(lengths) + index)
             measure = ET.Element("measure", {"number": added, "implicit": "yes"})
-            attributes = copy.deepcopy(own)
-            _set_divisions(attributes, fine)
-            measure.append(attributes)
+            measure.append(copy.deepcopy(own))
+            set_divisions(measure, fine)
             if tempo and index == 0 and part is parts[0]:
                 ET.SubElement(measure, "sound", {"tempo": tempo})
             measure.append(_rest(length, fine, whole=True))
@@ -590,7 +532,7 @@ def _count_in_part(
     The part divides a quarter into ``divisions`` throughout. Returns every measure with its
     length in quarters.
     """
-    lengths = _bar_lengths(root)
+    lengths = bar_lengths(root)
     part_list = root.find("part-list")
     score_part = ET.SubElement(part_list, "score-part", {"id": COUNT_IN_ID})
     ET.SubElement(score_part, "part-name").text = COUNT_IN_NAME
@@ -664,11 +606,11 @@ def _sounding_notes(part: ET.Element) -> list[tuple[Fraction, int, Fraction, lis
     offset = Fraction(0)
     divisions, shift = 1, 0
     for measure in part.findall("measure"):
-        divisions = _divisions(measure, divisions)
+        divisions = measure_divisions(measure, divisions)
         for transpose in measure.iter("transpose"):
             chromatic = int(transpose.findtext("chromatic") or 0)
             shift = chromatic + 12 * int(transpose.findtext("octave-change") or 0)
-        notes, length = _timeline(measure, divisions)
+        notes, length = timeline(measure, divisions)
         for start, note in notes:
             if note.find("pitch") is None or note.find("grace") is not None:
                 continue

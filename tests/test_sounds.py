@@ -14,7 +14,6 @@ from xsatz.sounds import (
     Sound,
     SoundsResult,
     _steps,
-    _timeline,
     count_in,
     drum_keys,
     first_sound,
@@ -24,6 +23,7 @@ from xsatz.sounds import (
     tag_unisons,
     transpose_to_sounding,
 )
+from xsatz.xmlinfo import timeline
 
 # The transpositions of a band whose brass read in C and play in B flat (ADR 0010).
 B_FLAT = {"brass.trumpet": -2, "brass.trombone": -2, "brass.tuba": -14}
@@ -286,7 +286,7 @@ def _before_first_note(root: ET.Element) -> list[Fraction]:
     offset = Fraction(0)
     starts = []
     for measure in part.findall("measure"):
-        notes, length = _timeline(measure, 2)
+        notes, length = timeline(measure, 2)
         starts += [offset + s for s, n in notes if n.find("unpitched") is not None]
         offset += length
     return [first - start for start in starts]
