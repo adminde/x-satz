@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from xsatz import __version__
-from xsatz.xmlinfo import bar_lengths, load, measure_divisions, set_divisions
+from xsatz.xmlinfo import bar_lengths, load, measure_divisions, set_divisions, timeline
 
 DOCTYPE = (
     '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" '
@@ -170,8 +170,8 @@ def _fill_empty_measures(root: ET.Element) -> int:
     """Give every measure that a part leaves without notes a rest as long as the measure.
 
     MuseScore engraves and plays a measure as a full bar of its metre as soon as one part
-    leaves it empty, so a pickup became a whole bar. A measure that is empty in every part
-    stays as it is.
+    leaves it empty, so a pickup became a whole bar. A grace note takes no time and does
+    not keep the measure short. A measure that is empty in every part stays as it is.
     """
     lengths = bar_lengths(root)
     filled = 0
@@ -180,11 +180,7 @@ def _fill_empty_measures(root: ET.Element) -> int:
         divisions = 1
         for index, (measure, length) in enumerate(zip(measures, lengths, strict=False)):
             divisions = measure_divisions(measure, divisions)
-            if (
-                not length
-                or measure.find("note") is not None
-                or measure.find("forward") is not None
-            ):
+            if not length or timeline(measure, divisions)[1]:
                 continue
             fine = math.lcm(divisions, length.denominator)
             if fine != divisions:

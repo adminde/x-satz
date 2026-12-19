@@ -143,8 +143,18 @@ def measure_divisions(measure: ET.Element, current: int) -> int:
 
 
 def set_divisions(measure: ET.Element, value: int) -> None:
-    """Let ``measure`` divide a quarter into ``value``, in attributes of its own if needed."""
-    attributes = measure.find("attributes")
+    """Let ``measure`` divide a quarter into ``value`` from its start.
+
+    Attributes after the first note, backup or forward change the measure from there on,
+    so the divisions go into attributes before them, new ones if there are none.
+    """
+    attributes = None
+    for child in measure:
+        if child.tag in ("note", "backup", "forward"):
+            break
+        if child.tag == "attributes":
+            attributes = child
+            break
     if attributes is None:
         attributes = ET.Element("attributes")
         measure.insert(0, attributes)

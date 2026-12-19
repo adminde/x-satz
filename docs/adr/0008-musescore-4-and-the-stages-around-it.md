@@ -43,6 +43,8 @@ PDF, the content check and tests with the public domain fixture:
   pickup while the trombone's pickup measure is empty, the pickup was set as a whole 4/4
   bar and the MIDI played bar 1 four quarters after the pickup instead of an eighth. With
   a rest in the trombone's pickup the measure stayed short in the score and in the MIDI.
+  A grace note alone does not keep the measure short, and MuseScore drops it, with a rest
+  beside it or without.
   Dorico writes rests into every measure; whether other sources leave measures empty was
   not collected.
 

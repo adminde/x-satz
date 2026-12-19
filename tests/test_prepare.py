@@ -375,3 +375,28 @@ def test_measures_with_rests_forwards_or_nothing_in_any_part_stay_as_they_are(tm
     assert result.empty_measures_filled == 0
     part = root.find("part[@id='P1']")
     assert [len(m.findall("note")) for m in part.findall("measure")] == [1, 0, 0]
+
+
+def test_restored_divisions_go_before_the_notes_of_the_next_measure(tmp_path):
+    clef_change = "<attributes><clef><sign>F</sign><line>4</line></clef></attributes>"
+    result, root = _bars(tmp_path, [1, "", _n(2) + clef_change + _n(2)], [2, _n(1), _n(8)])
+
+    assert result.empty_measures_filled == 1
+    following = root.find("part[@id='P1']/measure[@number='1']")
+    # The divisions hold from the start of the measure, the clef change keeps its place.
+    assert [c.tag for c in following] == ["attributes", "note", "attributes", "note"]
+    assert following[0].findtext("divisions") == "1"
+    assert following[2].find("divisions") is None
+
+
+def test_a_measure_with_only_a_grace_note_gets_a_rest(tmp_path):
+    grace = (
+        "<note><grace/><pitch><step>A</step><octave>4</octave></pitch><voice>1</voice>"
+        "<type>eighth</type></note>"
+    )
+    result, root = _bars(tmp_path, [2, grace, _n(8)], [2, _n(1), _n(8)])
+
+    assert result.empty_measures_filled == 1
+    notes = root.find("part[@id='P1']/measure[@number='0']").findall("note")
+    assert [n.find("grace") is not None for n in notes] == [True, False]
+    assert notes[1].findtext("duration") == "1"
