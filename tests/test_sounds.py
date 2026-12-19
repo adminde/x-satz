@@ -256,17 +256,24 @@ def _rest_of(duration: int) -> str:
 
 
 def _metre(
-    beats: int, beat_type: int, first: str, implicit: bool, part_id: str = "P1", sign: str = "G"
+    beats: int,
+    beat_type: int,
+    first: str,
+    implicit: bool,
+    part_id: str = "P1",
+    sign: str = "G",
+    divisions: int = 2,
 ) -> str:
     """A part in ``beats``/``beat_type`` with ``first`` as its first measure and a full bar.
 
-    The divisions are 2, so an eighth lasts 1.
+    The divisions are 2 unless given, so an eighth lasts 1.
     """
-    bar = beats * 8 // beat_type
+    bar = beats * 4 * divisions // beat_type
     number, flag = ("0", ' implicit="yes"') if implicit else ("1", "")
     return (
         f'<part id="{part_id}"><measure number="{number}"{flag}><attributes>'
-        f"<divisions>2</divisions><time><beats>{beats}</beats><beat-type>{beat_type}</beat-type>"
+        f"<divisions>{divisions}</divisions><time><beats>{beats}</beats>"
+        f"<beat-type>{beat_type}</beat-type>"
         f"</time><clef><sign>{sign}</sign></clef></attributes>{first}</measure>"
         f'<measure number="{int(number) + 1}">{_note(bar)}</measure></part>'
     )
@@ -332,6 +339,31 @@ def test_a_part_with_an_empty_pickup_bar_does_not_shorten_it(sign):
     # "1 - 2 - 1 2 3", then the first note on 4 of the half bar pickup.
     assert _clicks(root) == [[4, 4], [2, 2], [2], []]
     assert _before_first_note(root) == [7, 5, 3, 2, 1]
+
+
+def test_the_count_in_divides_finely_enough_for_every_part():
+    root = _score(
+        _part("P0", "drum.snare-drum") + _part("P1", "brass.trumpet.c"),
+        _metre(4, 4, "", True, "P0", "percussion", divisions=1) + _metre(4, 4, _note(1), True),
+    )
+
+    count_in(root, SoundsResult(), CountIn())
+
+    # "1 - 2 - 1 2 3 4", then the eighth pickup on 4+, in halves of a quarter.
+    assert _clicks(root) == [[4, 4], [2, 2, 2, 1], [], []]
+    assert _before_first_note(root) == [Fraction(b, 2) for b in (15, 11, 7, 5, 3, 1)]
+    # The added bars of the coarse part divide as finely, its own bars as before.
+    drums = root.find("part[@id='P0']").findall("measure")
+    assert [m.findtext("attributes/divisions") for m in drums[:3]] == ["2", "2", "1"]
+    assert drums[1].findtext("note/duration") == "7"
+
+
+def test_compound_metre_counts_eighths_even_when_the_score_counts_quarters():
+    root = _score(_part("P1", "brass.trumpet.c"), _metre(6, 8, _note(3), False, divisions=1))
+
+    count_in(root, SoundsResult(), CountIn())
+
+    assert _clicks(root) == [[3, 3], [1] * 6, [], []]
 
 
 def test_compound_metre_counts_dotted_quarters_then_eighths():

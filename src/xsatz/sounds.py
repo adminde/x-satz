@@ -9,6 +9,7 @@ instruments or ask for a count-in.
 from __future__ import annotations
 
 import copy
+import math
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -491,6 +492,24 @@ def _fill(
     return count
 
 
+def _fine_divisions(root: ET.Element, *steps: Fraction) -> int:
+    """Divisions of a quarter that express every duration of every part and every step."""
+    value = 1
+    for element in root.iter("divisions"):
+        value = math.lcm(value, int(element.text or 1))
+    for step in steps:
+        value = math.lcm(value, step.denominator)
+    return value
+
+
+def _set_divisions(attributes: ET.Element, value: int) -> None:
+    element = attributes.find("divisions")
+    if element is None:
+        element = ET.Element("divisions")
+        attributes.insert(0, element)
+    element.text = str(value)
+
+
 def count_in(root: ET.Element, result: SoundsResult, settings: CountIn) -> None:
     """Count in on a part of its own: "1 - 2 - 1 2 3 4" in 4/4.
 
@@ -501,7 +520,8 @@ def count_in(root: ET.Element, result: SoundsResult, settings: CountIn) -> None:
     shorter than its metre is a pickup: before it come the slow bar and a short bar of the
     missing beats, which together with the pickup count as the bar of beats. The added bars
     are not counted, so the bar numbers stay those of the parts, and the first one carries
-    the tempo of the first bar.
+    the tempo of the first bar. The added bars and the count-in part divide a quarter finely
+    enough for every part, because the first part alone may not express a pickup of another.
     """
     parts = root.findall("part")
     firsts = [part.find("measure") for part in parts]
@@ -530,37 +550,45 @@ def count_in(root: ET.Element, result: SoundsResult, settings: CountIn) -> None:
     number = firsts[0].get("number", "1")
     number = int(number) if number.lstrip("-").isdigit() else 1
     tempo = next((s.get("tempo") for s in firsts[0].iter("sound") if s.get("tempo")), None)
+    fine = _fine_divisions(root, beat, slow)
 
     for part, first in zip(parts, firsts, strict=True):
         own = first.find("attributes")
+        if own is None:
+            own = ET.Element("attributes")
+            first.insert(0, own)
+        # The first bar keeps its own divisions after the finer ones of the added bars.
+        _set_divisions(own, _divisions(first, divisions))
         for index, length in enumerate(lengths):
             added = str(number - len(lengths) + index)
             measure = ET.Element("measure", {"number": added, "implicit": "yes"})
-            if own is not None:
-                measure.append(copy.deepcopy(own))
+            attributes = copy.deepcopy(own)
+            _set_divisions(attributes, fine)
+            measure.append(attributes)
             if tempo and index == 0 and part is parts[0]:
                 ET.SubElement(measure, "sound", {"tempo": tempo})
-            measure.append(_rest(length, _divisions(first, divisions), whole=True))
+            measure.append(_rest(length, fine, whole=True))
             part.insert(index, measure)
 
     total = 0
     offset = Fraction(0)
-    for index, (measure, length, divs) in enumerate(_count_in_part(root, parts[0], settings)):
+    for index, (measure, length) in enumerate(_count_in_part(root, parts[0], settings, fine)):
         if index == 0:
-            total += _fill(measure, slow, Fraction(0), length, length, divs)
+            total += _fill(measure, slow, Fraction(0), length, length, fine)
             continue
-        total += _fill(measure, beat, offset, lead_in, length, divs)
+        total += _fill(measure, beat, offset, lead_in, length, fine)
         offset += length
     result.count_in_bars = len(lengths)
     result.count_in_clicks = total
 
 
 def _count_in_part(
-    root: ET.Element, template: ET.Element, settings: CountIn
-) -> list[tuple[ET.Element, Fraction, int]]:
+    root: ET.Element, template: ET.Element, settings: CountIn, divisions: int
+) -> list[tuple[ET.Element, Fraction]]:
     """An empty count-in part with the measures, metres and keys of ``template``.
 
-    Returns every measure with its length in quarters and its divisions.
+    The part divides a quarter into ``divisions`` throughout. Returns every measure with its
+    length in quarters.
     """
     lengths = _bar_lengths(root)
     part_list = root.find("part-list")
@@ -574,16 +602,16 @@ def _count_in_part(
 
     part = ET.SubElement(root, "part", {"id": COUNT_IN_ID})
     measures = []
-    divisions = 1
     for index, (source, length) in enumerate(
         zip(template.findall("measure"), lengths, strict=False)
     ):
-        divisions = _divisions(source, divisions)
         measure = ET.SubElement(part, "measure", dict(source.attrib))
         own = source.find("attributes")
         if own is not None or index == 0:
             attributes = ET.SubElement(measure, "attributes")
-            for tag in ("divisions", "key", "time"):
+            if index == 0:
+                ET.SubElement(attributes, "divisions").text = str(divisions)
+            for tag in ("key", "time"):
                 for element in own.findall(tag) if own is not None else []:
                     attributes.append(copy.deepcopy(element))
             if index == 0:
@@ -594,7 +622,7 @@ def _count_in_part(
                 loud = ET.SubElement(measure, "direction")
                 kind = ET.SubElement(ET.SubElement(loud, "direction-type"), "dynamics")
                 ET.SubElement(kind, settings.dynamic)
-        measures.append((measure, length, divisions))
+        measures.append((measure, length))
     return measures
 
 
