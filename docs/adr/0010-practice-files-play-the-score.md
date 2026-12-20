@@ -63,6 +63,15 @@ MuseScore 4.7.6 on the command line, tested with the reference piece:
   of the band, and a listener did not hear the count-in. Of eight short sounds rendered as
   count-in, the maintainer chose the sticks. At forte they peak at the level of the band,
   at fortississimo they clip.
+- A count-in that starts on the first beat of the metre is right only when the clicks fall
+  in the metre of the music. Self-made pieces with a short pickup bar (`implicit="yes"`)
+  were counted in with two full bars, so the pickup landed on a downbeat: with a quarter
+  pickup in 4/4 the clicks fell 8, 6, 4, 3, 2 and 1 quarters before the first note. With a
+  slow bar and a short bar of the missing beats before the pickup, the MIDI that MuseScore
+  writes has them 7, 5, 3, 2 and 1 quarters before it, as for a full first bar that rests
+  up to the pickup. In 6/8 the slow bar on every second eighth clicked quarters across the
+  dotted quarters. The maintainer chose dotted quarters for the slow bar of compound metre,
+  then the eighths.
 - MS Basic follows velocity a little more steeply than the square of General MIDI players:
   whole notes of a trumpet and a tuba at mezzoforte, piano, pianissimo and pianississimo
   (velocities 80, 49, 33 and 16) sounded 0, 10, 18 and 31 dB apart. Other parts 6 dB softer
@@ -145,9 +154,13 @@ stages:
    - when the settings ask for one, add a count-in part that ticks "1 – 2 – 1 2 3 4" on a
      General MIDI drum key at a dynamic of the settings: one bar of clicks on every second
      beat before the first bar, then clicks on the beats of the first bar up to the first
-     note of a pitched part. When the music starts on the first beat, the count-in has two
-     bars of its own. The added bars are not counted, so bar numbers stay those of the
-     parts, and the first one carries the tempo of the first bar.
+     note of a pitched part. In compound metre such as 6/8, 9/8 and 12/8 the slow bar
+     clicks dotted beats, "1 – 2 – 1 2 3 4 5 6" in 6/8. When the music starts on the first
+     beat, the count-in has two bars of its own. A first bar shorter than its metre is a
+     pickup: the slow bar and a short bar of the missing beats come before it, and the
+     beats are counted on through the pickup up to its first note, "1 – 2 – 1 2 3" before a
+     quarter pickup in 4/4. The added bars are not counted, so bar numbers stay those of
+     the parts, and the first one carries the tempo of the first bar.
 2. **Import** the sounding copy with MuseScore into its own file.
 3. **MP3s**: the edit stage writes sound, volume and reverb of every part into
    `audiosettings.json` (`xsatz.mscz.set_audio`), and MuseScore exports `<score>.mp3` and

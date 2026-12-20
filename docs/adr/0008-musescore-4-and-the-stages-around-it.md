@@ -38,6 +38,15 @@ PDF, the content check and tests with the public domain fixture:
   names of C instruments.
 - MuseScore drops `<credit-image>`, its headers and footers hold text only, and it has no
   margins for the first page alone.
+- MuseScore 4.7.6 engraves and plays a measure as a full bar of its metre as soon as one
+  part leaves it without notes. In a self-made score whose trumpet starts with an eighth
+  pickup while the trombone's pickup measure is empty, the pickup was set as a whole 4/4
+  bar and the MIDI played bar 1 four quarters after the pickup instead of an eighth. With
+  a rest in the trombone's pickup the measure stayed short in the score and in the MIDI.
+  A grace note alone does not keep the measure short, and MuseScore drops it, with a rest
+  beside it or without.
+  Dorico writes rests into every measure; whether other sources leave measures empty was
+  not collected.
 
 ## Decision
 
@@ -47,7 +56,8 @@ We will engrave with MuseScore 4.x only, called through `xsatz.musescore` with t
 1. **Prepare** (`xsatz.prepare`): a copy of the MusicXML in a temporary directory, never the
    original. It reads title, label, credit lines and copyright from the page 1 credits or
    the metadata, removes the credits, rewrites the metadata, splits combined directions with
-   the rehearsal mark first and bold, removes the sizes of the default fonts, gives a single
+   the rehearsal mark first and bold, gives every measure that a part leaves without notes
+   a rest as long as the measure, removes the sizes of the default fonts, gives a single
    percussion instrument channel 10, turns every instrument and notehead of a kit into a
    drum set entry of its own, hides keys on percussion staves, removes " (C)" from names,
    adds part groups like the reference when there are none, writes page size and margins of

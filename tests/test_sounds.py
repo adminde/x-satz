@@ -1,6 +1,8 @@
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 
+import pytest
+
 from xsatz.sounds import (
     COUNT_IN_ID,
     HAND_CLAP,
@@ -21,6 +23,7 @@ from xsatz.sounds import (
     tag_unisons,
     transpose_to_sounding,
 )
+from xsatz.xmlinfo import timeline
 
 # The transpositions of a band whose brass read in C and play in B flat (ADR 0010).
 B_FLAT = {"brass.trumpet": -2, "brass.trombone": -2, "brass.tuba": -14}
@@ -239,6 +242,153 @@ def test_music_on_the_first_beat_gets_two_bars_of_count_in():
     assert _keys(root)[f"{COUNT_IN_ID}-I"] == 76
     loud = root.find(f"part[@id='{COUNT_IN_ID}']/measure/direction/direction-type/dynamics")
     assert loud.find("ff") is not None
+
+
+def _note(duration: int) -> str:
+    return (
+        f"<note><pitch><step>E</step><octave>5</octave></pitch><duration>{duration}</duration>"
+        "<voice>1</voice></note>"
+    )
+
+
+def _rest_of(duration: int) -> str:
+    return f"<note><rest/><duration>{duration}</duration><voice>1</voice></note>"
+
+
+def _metre(
+    beats: int,
+    beat_type: int,
+    first: str,
+    implicit: bool,
+    part_id: str = "P1",
+    sign: str = "G",
+    divisions: int = 2,
+) -> str:
+    """A part in ``beats``/``beat_type`` with ``first`` as its first measure and a full bar.
+
+    The divisions are 2 unless given, so an eighth lasts 1.
+    """
+    bar = beats * 4 * divisions // beat_type
+    number, flag = ("0", ' implicit="yes"') if implicit else ("1", "")
+    return (
+        f'<part id="{part_id}"><measure number="{number}"{flag}><attributes>'
+        f"<divisions>{divisions}</divisions><time><beats>{beats}</beats>"
+        f"<beat-type>{beat_type}</beat-type>"
+        f"</time><clef><sign>{sign}</sign></clef></attributes>{first}</measure>"
+        f'<measure number="{int(number) + 1}">{_note(bar)}</measure></part>'
+    )
+
+
+def _before_first_note(root: ET.Element) -> list[Fraction]:
+    """How many quarters before the first note of a pitched part every click starts."""
+    first = first_sound(root)
+    part = root.find(f"part[@id='{COUNT_IN_ID}']")
+    offset = Fraction(0)
+    starts = []
+    for measure in part.findall("measure"):
+        notes, length = timeline(measure, 2)
+        starts += [offset + s for s, n in notes if n.find("unpitched") is not None]
+        offset += length
+    return [first - start for start in starts]
+
+
+@pytest.mark.parametrize(
+    ("beats", "beat_type", "first", "clicks", "before"),
+    [
+        # "1 - 2 - 1 2 3", then the pickup on 4.
+        (4, 4, _note(2), [[4, 4], [2, 2, 2], [], []], [7, 5, 3, 2, 1]),
+        # "1 2 3 1 2", then the pickup on 3.
+        (3, 4, _note(2), [[2, 2, 2], [2, 2], [], []], [5, 4, 3, 2, 1]),
+        # "1 - 2 - 1 2 3 4", then the pickup on 4+.
+        (4, 4, _note(1), [[4, 4], [2, 2, 2, 1], [], []], [7.5, 5.5, 3.5, 2.5, 1.5, 0.5]),
+        # A pickup that starts with a rest goes on counting up to its first note on 4.
+        (4, 4, _rest_of(2) + _note(2), [[4, 4], [2, 2], [2], []], [7, 5, 3, 2, 1]),
+        # "1 - 2 - 1 2 3 4 5", then the pickup on 6.
+        (6, 8, _note(1), [[3, 3], [1, 1, 1, 1, 1], [], []], [5.5, 4, 2.5, 2, 1.5, 1, 0.5]),
+    ],
+)
+def test_a_short_pickup_bar_is_counted_up_to_its_place_in_the_metre(
+    beats, beat_type, first, clicks, before
+):
+    root = _score(_part("P1", "brass.trumpet.c"), _metre(beats, beat_type, first, True))
+    result = SoundsResult()
+
+    count_in(root, result, CountIn())
+
+    assert _clicks(root) == clicks
+    assert _before_first_note(root) == [Fraction(b) for b in before]
+    assert (result.count_in_bars, result.count_in_clicks) == (2, sum(map(len, clicks)))
+    measures = root.find("part[@id='P1']").findall("measure")
+    assert [(m.get("number"), m.get("implicit")) for m in measures] == [
+        ("-2", "yes"),
+        ("-1", "yes"),
+        ("0", "yes"),
+        ("1", None),
+    ]
+
+
+@pytest.mark.parametrize("sign", ["percussion", "G"])
+def test_a_part_with_an_empty_pickup_bar_does_not_shorten_it(sign):
+    root = _score(
+        _part("P0", "drum.snare-drum") + _part("P1", "brass.trumpet.c"),
+        _metre(4, 4, "", True, "P0", sign) + _metre(4, 4, _rest_of(2) + _note(2), True),
+    )
+
+    count_in(root, SoundsResult(), CountIn())
+
+    # "1 - 2 - 1 2 3", then the first note on 4 of the half bar pickup.
+    assert _clicks(root) == [[4, 4], [2, 2], [2], []]
+    assert _before_first_note(root) == [7, 5, 3, 2, 1]
+
+
+def test_the_count_in_divides_finely_enough_for_every_part():
+    root = _score(
+        _part("P0", "drum.snare-drum") + _part("P1", "brass.trumpet.c"),
+        _metre(4, 4, "", True, "P0", "percussion", divisions=1) + _metre(4, 4, _note(1), True),
+    )
+
+    count_in(root, SoundsResult(), CountIn())
+
+    # "1 - 2 - 1 2 3 4", then the eighth pickup on 4+, in halves of a quarter.
+    assert _clicks(root) == [[4, 4], [2, 2, 2, 1], [], []]
+    assert _before_first_note(root) == [Fraction(b, 2) for b in (15, 11, 7, 5, 3, 1)]
+    # The added bars of the coarse part divide as finely, its own bars as before.
+    drums = root.find("part[@id='P0']").findall("measure")
+    assert [m.findtext("attributes/divisions") for m in drums[:3]] == ["2", "2", "1"]
+    assert drums[1].findtext("note/duration") == "7"
+
+
+def test_compound_metre_counts_eighths_even_when_the_score_counts_quarters():
+    root = _score(_part("P1", "brass.trumpet.c"), _metre(6, 8, _note(3), False, divisions=1))
+
+    count_in(root, SoundsResult(), CountIn())
+
+    assert _clicks(root) == [[3, 3], [1] * 6, [], []]
+
+
+def test_compound_metre_counts_dotted_quarters_then_eighths():
+    root = _score(_part("P1", "brass.trumpet.c"), _metre(6, 8, _note(6), False))
+    result = SoundsResult()
+
+    count_in(root, result, CountIn())
+
+    # "1 - 2 -" in dotted quarters, then "1 2 3 4 5 6" in eighths.
+    assert _clicks(root) == [[3, 3], [1] * 6, [], []]
+    assert _before_first_note(root) == [Fraction(b, 2) for b in (12, 9, 6, 5, 4, 3, 2, 1)]
+    slow = root.find(f"part[@id='{COUNT_IN_ID}']/measure/note")
+    assert (slow.findtext("type"), slow.find("dot") is not None) == ("quarter", True)
+
+
+@pytest.mark.parametrize(
+    ("beats", "slow"),
+    [(9, [3, 3, 3]), (12, [3, 3, 3, 3]), (3, [1, 1, 1])],
+)
+def test_only_compound_metre_counts_dotted_quarters_in_the_slow_bar(beats, slow):
+    root = _score(_part("P1", "brass.trumpet.c"), _metre(beats, 8, _note(beats), False))
+
+    count_in(root, SoundsResult(), CountIn())
+
+    assert _clicks(root) == [slow, [1] * beats, [], []]
 
 
 def test_prepare_sounds_runs_every_step():
