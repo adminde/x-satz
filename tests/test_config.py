@@ -3,14 +3,16 @@ from pathlib import Path
 import pytest
 
 from xsatz.config import Settings, read_settings
+from xsatz.distribute import DEFAULT_FILES, DistributeSettings, Group, Missing, Section
 from xsatz.sounds import AudioSettings, CountIn, PartSound, Sound
+from xsatz.tags import TagSettings
 
 EXAMPLE = Path(__file__).parents[1] / "x-satz.example.conf"
 
 
 def test_theme_with_a_logo_relative_to_the_file(tmp_path):
     conf = tmp_path / "x-satz.conf"
-    conf.write_text('[theme]\nlogo = "design/logo.svg"\ncolor = "#711611"\n', encoding="utf-8")
+    conf.write_text('[theme]\nlogo_path = "design/logo.svg"\ncolor = "#711611"\n', encoding="utf-8")
 
     settings = read_settings(conf)
 
@@ -20,7 +22,7 @@ def test_theme_with_a_logo_relative_to_the_file(tmp_path):
 def test_missing_file_and_empty_values_give_empty_settings(tmp_path):
     assert read_settings(tmp_path / "x-satz.conf") == Settings()
     conf = tmp_path / "x-satz.conf"
-    conf.write_text('[theme]\nlogo = ""\n', encoding="utf-8")
+    conf.write_text('[theme]\nlogo_path = ""\n', encoding="utf-8")
     assert read_settings(conf) == Settings()
 
 
@@ -124,10 +126,10 @@ def test_nested_tables_give_the_instrument_sounds_and_pass_on_the_soundfont(tmp_
     }
 
 
-def test_parts_shaping_and_the_soundfont_dir_are_read(tmp_path):
+def test_parts_shaping_and_the_soundfont_path_are_read(tmp_path):
     conf = tmp_path / "x-satz.conf"
     conf.write_text(
-        '[audio]\nsoundfont_dir = "fonts"\n'
+        '[audio]\nsoundfont_path = "fonts"\n'
         '[audio.sounds.brass]\nsoundfont = "Orchestra"\nswell = 0.5\n'
         "[audio.sounds.brass.horn]\nprogram = 29\nfade_in = 0.01\n"
         "[audio.sounds.brass.tuba]\nprogram = 34\nswell = 0.3\n"
@@ -143,14 +145,14 @@ def test_parts_shaping_and_the_soundfont_dir_are_read(tmp_path):
         "brass.tuba": Sound("Orchestra", 0, 34, 0.3, None),
     }
     assert audio.parts == {"Trompete 3": PartSound(program=28, fade_in=0.02)}
-    assert audio.soundfont_dir == tmp_path / "fonts"
+    assert audio.soundfont_path == tmp_path / "fonts"
 
 
 def test_example_file_shapes_sonatina_and_gives_trumpet_3_the_section():
     audio = read_settings(EXAMPLE).audio
 
     assert audio.parts["Trompete 3"] == PartSound(program=28)
-    assert audio.soundfont_dir is not None
+    assert audio.soundfont_path is not None
 
 
 @pytest.mark.parametrize(
@@ -160,7 +162,7 @@ def test_example_file_shapes_sonatina_and_gives_trumpet_3_the_section():
         "[audio.sounds.parts.A]\nprogram = 300\n",
         '[audio.sounds.brass]\nsoundfont = "A"\nswell = 1.5\n',
         '[audio.sounds.brass]\nsoundfont = "A"\nfade_in = -1\n',
-        "[audio]\nsoundfont_dir = 3\n",
+        "[audio]\nsoundfont_path = 3\n",
         '[audio.soundfonts.A]\nfile = "a.sf2"\n',
     ],
 )
@@ -172,13 +174,13 @@ def test_wrong_parts_and_soundfonts_are_errors(tmp_path, content):
         read_settings(conf)
 
 
-def test_a_tilde_in_the_soundfont_dir_stands_for_the_home_folder(tmp_path, monkeypatch):
+def test_a_tilde_in_the_soundfont_path_stands_for_the_home_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     conf = tmp_path / "x-satz.conf"
-    conf.write_text('[audio]\nsoundfont_dir = "~/fonts"\n', encoding="utf-8")
+    conf.write_text('[audio]\nsoundfont_path = "~/fonts"\n', encoding="utf-8")
 
-    assert read_settings(conf).audio.soundfont_dir == tmp_path / "home" / "fonts"
+    assert read_settings(conf).audio.soundfont_path == tmp_path / "home" / "fonts"
 
 
 def test_output_asks_for_the_musescore_files(tmp_path):
@@ -200,3 +202,118 @@ def test_output_asks_for_midi_files(tmp_path):
     conf.write_text("[output]\nmidi = 1\n", encoding="utf-8")
     with pytest.raises(ValueError, match="midi must be true or false"):
         read_settings(conf)
+
+
+DISTRIBUTE = """
+[distribute]
+root_path = "band"
+pdf_path = "Sheets"
+audio_path = "Audio"
+video_path = "Video"
+score_name = "Score"
+band_name = "Full band"
+
+[distribute.sections."Trumpet 1"]
+parts = ["Trumpet 1*"]
+
+[distribute.sections.Conductor]
+path = "Scores"
+files = ["score", "band", "group-score"]
+groups = ["*"]
+flat = false
+
+[distribute.missing."Trumpet 2"]
+"Conductor" = "Trumpet 1*"
+
+[groups.Brass]
+parts = ["Trumpet*", "Trombone"]
+"""
+
+
+def test_the_sections_and_groups_of_the_distribution_are_read(tmp_path):
+    conf = tmp_path / "x-satz.conf"
+    conf.write_text(DISTRIBUTE, encoding="utf-8")
+
+    settings = read_settings(conf).distribute
+
+    assert settings == DistributeSettings(
+        sections=[
+            Section("Trumpet 1", tmp_path / "band" / "Trumpet 1", ["Trumpet 1*"]),
+            Section(
+                "Conductor",
+                tmp_path / "band" / "Scores",
+                [],
+                frozenset({"score", "band", "group-score"}),
+                ["*"],
+                flat=False,
+            ),
+        ],
+        groups=[Group("Brass", ["Trumpet*", "Trombone"])],
+        pdf_path="Sheets",
+        audio_path="Audio",
+        video_path="Video",
+        score_name="Score",
+        band_name="Full band",
+        missing=[Missing("Trumpet 2", {"Conductor": "Trumpet 1*"})],
+    )
+    assert settings.sections[0].files == DEFAULT_FILES
+
+
+def test_the_tags_take_the_logo_as_cover_unless_they_name_one(tmp_path):
+    conf = tmp_path / "x-satz.conf"
+    tags = '[audio.tags]\nalbum = "Marches"\nartist = "The Band"\ngenre = "Brass"\n'
+    conf.write_text('[theme]\nlogo_path = "logo.svg"\n' + tags, encoding="utf-8")
+
+    assert read_settings(conf).distribute.tags == TagSettings(
+        album="Marches", artist="The Band", genre="Brass", cover=tmp_path / "logo.svg"
+    )
+    own = '[theme]\nlogo_path = "logo.svg"\n' + tags + 'cover_path = "cover.png"\n'
+    conf.write_text(own, encoding="utf-8")
+    assert read_settings(conf).distribute.tags.cover == tmp_path / "cover.png"
+    conf.write_text("[audio.tags]\n", encoding="utf-8")
+    assert read_settings(conf).distribute.tags == TagSettings()
+    conf.write_text("", encoding="utf-8")
+    assert read_settings(conf).distribute.tags is None
+
+
+def test_without_distribute_section_there_are_no_sections(tmp_path):
+    assert read_settings(tmp_path / "x-satz.conf").distribute == DistributeSettings()
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        ('[distribute.sections.A]\nparts = ["A"]\n', "root"),
+        ('[distribute]\nroot_path = "b"\n[distribute.sections.A]\nfiles = ["pdf"]\n', "knows no"),
+        ('[distribute]\nroot_path = "b"\n[distribute.sections.A]\nfolder = "A"\n', "unknown key"),
+        ('[distribute]\nroot_path = "b"\n[distribute.sections.A]\nparts = "A"\n', "list of texts"),
+        ('[distribute]\nroot_path = "b"\n[distribute.sections.A]\nflat = "no"\n', "true or false"),
+        ('[distribute]\nscore_name = "A/B"\n', "file names do not allow"),
+        ('[distribute]\nband_name = "Brass"\n[groups.Brass]\nparts = ["T"]\n', "band name"),
+        ("[groups.Brass]\nparts = []\n", "at least one part"),
+        ('[groups.Brass]\nmembers = ["T"]\n', "unknown key"),
+        ('[audio.tags]\ntitle = "T"\n', "unknown key"),
+        ("[audio.tags]\nalbum = 3\n", "album must be a text"),
+        ('[tags]\nalbum = "A"\n', "unknown section"),
+        ('[distribute.missing."T 3"]\n"T 2" = "T 1"\n', "'T 2', which is no section"),
+        (
+            '[distribute]\nroot_path = "b"\n[distribute.sections.A]\n'
+            "[distribute.missing.B]\nA = 1\n",
+            "text",
+        ),
+    ],
+)
+def test_wrong_distribution_settings_are_errors(tmp_path, content, message):
+    conf = tmp_path / "x-satz.conf"
+    conf.write_text(content, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=message):
+        read_settings(conf)
+
+
+def test_example_file_distributes_to_neutral_sections():
+    settings = read_settings(EXAMPLE).distribute
+
+    assert [section.name for section in settings.sections][-1] == "Conductor"
+    assert [group.name for group in settings.groups] == ["Brass", "Rhythm"]
+    assert settings.missing == [Missing("Trumpet 2", {"Trumpet 2": "Trumpet 1"})]

@@ -23,7 +23,7 @@ MuseScore takes fonts from the operating system.
 SoundFonts for `xsatz audio` are not part of the repository. They are hundreds of megabytes
 each, and some are not under a free licence. A local copy may lie in `libs/sounds/`, which
 git ignores. MuseScore finds a SoundFont only in its SoundFont folder, which the setting
-`soundfont_dir` names.
+`soundfont_path` names.
 
 | SoundFont | Licence | Source |
 |---|---|---|

@@ -27,6 +27,9 @@ MusicXML export and produces these files on its own, with free software only.
   the other parts play softer, on request also as MIDI, with General MIDI drum sounds.
   Transpositions, a count-in and the sounds of the MP3s are settings, for a band whose
   brass read in C and play in B flat, for example.
+- **Distributes the files to the sections of the band:** every section's folder gets its
+  parts, practice files, videos and the band, checked for complete and consistent names
+  first, the MP3s with the tags of the band. `xsatz check` lists what does not fit yet.
 - **Designs the title block and running header** with your band's logo and accent colour,
   passed in as configuration, never stored in the repository.
 - **Keeps the page printable:** nothing sits closer than 5 mm to the edge of the paper.
@@ -94,6 +97,8 @@ This writes one PDF per instrument, such as `march - Trumpet 1.pdf`, next to `ma
 | `xsatz render SCORE.musicxml` | Renders the full score as PDF |
 | `xsatz parts SCORE.musicxml` | Renders one PDF per part, `SCORE - PART.pdf` |
 | `xsatz audio SCORE.musicxml` | Writes an MP3 of the band, `SCORE.mp3`, and one practice MP3 per part, `SCORE - PART.mp3`; with `--midi` the same as MIDI |
+| `xsatz distribute FOLDER` | Copies the files of a piece that exist already into the folders of the sections of the band |
+| `xsatz check FOLDER` | Checks every piece in a folder of pieces against the sections and lists the files there of no such piece, copies nothing |
 
 Options of `render`:
 
@@ -114,6 +119,116 @@ hold only one or two systems, X-Satz tries 10 and then 8 staff spaces. A part th
 than two pages is kept, and X-Satz prints a warning. The reasons are recorded in
 [ADR 0009](docs/adr/0009-layout-of-the-full-score-and-the-parts.md).
 
+## Distributing to the sections
+
+A band shares its pieces in folders, one per section of the band: the first trumpets, the
+percussion, the conductor. X-Satz copies the files of a piece into these folders, so that
+nobody has to copy and rename them by hand. Which section gets which parts and files is set
+in `[distribute]` of `x-satz.conf` (see [Configuration](#configuration)).
+
+```
+xsatz parts march.musicxml --distribute            # build and distribute in one go
+xsatz audio march.musicxml --distribute --dry-run  # build, check and show, copy nothing
+xsatz distribute current/march                      # distribute files that exist already
+xsatz check current                                 # check every piece in current/
+```
+
+`render`, `parts` and `audio` take `--distribute`. Without `--out` they build in a temporary
+folder, so the files then exist in the sections only. `xsatz distribute` takes files or
+folders. A folder counts with its folders for PDFs, audio and videos, so the folder of a
+piece with `Sheets/`, `Audio/` and `Video/` inside can be given as it is. Other subfolders
+are not read. The files are recognised by their names: `march.pdf` is the full score,
+`march.mp3` and `march.mid` the band, `march - Trumpet 1.pdf` the part "Trumpet 1",
+`march - Trumpet 1.mp4` its video, and with a group name such as `march - Brass.mp3` a file
+of that group. The piece is the name that most file names start with, in a tie the name of
+the folder, and `--piece` names it when that is not clear. Files that are no PDF, MP3, M4A,
+MIDI, MP4 or MOV are ignored. An M4A, as phones record it, is distributed as it is, without
+tags. X-Satz writes no group scores or group mixes itself yet. Files of
+groups that exist are distributed.
+
+A second file of the same part, group or band is a variant: the same name with a label in
+brackets before the suffix, such as `march - Trombone 1 (Bass).pdf` or
+`march - Snare (2).mp4`. A variant goes wherever its file goes. A part may have nothing but
+a video, the percussion may learn from videos alone.
+
+A section with parts of its own gets the full score and the band of a piece only when it
+reads one of its parts. A piece for the percussion alone reaches the percussion and the
+sections without parts, such as one for the conductor, but not the brass.
+
+A piece may have fewer parts than the band has sections, such as two trumpet parts for
+three trumpet sections. `[distribute.missing."PART"]` says which part a section reads when
+a piece lacks `PART`:
+
+```toml
+# A piece without "Trumpet 3": the section Trumpet 2 reads Trumpet 1, Trumpet 3 reads Trumpet 2.
+[distribute.missing."Trumpet 3"]
+"Trumpet 2" = "Trumpet 1"
+"Trumpet 3" = "Trumpet 2"
+```
+
+The files keep the name of the part they are, so the section Trumpet 2 gets
+`march - Trumpet 1.pdf`. `xsatz distribute` and `xsatz check` say which section reads
+another part. When several tables name a section, the first one whose part the piece lacks
+and whose stand-in it has counts.
+
+Every section gets the same layout, one folder each for the PDFs, the MP3s and MIDIs and the
+videos:
+
+```
+Trumpet 1/Sheets/march - Trumpet 1.pdf
+Trumpet 1/Audio/march - Trumpet 1.mp3
+Trumpet 1/Audio/march - Full band.mp3
+Trumpet 1/Video/march - Trumpet 1.mp4
+```
+
+Before the first file is copied, X-Satz checks everything, and a single problem stops the
+whole distribution with a list of all problems:
+
+- every part belongs to a section,
+- every file has a name X-Satz recognises,
+- a kind of file that one part has, every part has. Videos, variants, group scores and
+  group mixes are extras that a single part or group may have alone,
+- every file of the piece that is already in a section, also in a folder below it, is named
+  as X-Satz would name it there. A file counts as one of the piece when its name, or the
+  name of a folder between the section and it, starts with the name of the piece followed
+  by a dot, a space, `-`, `_`, `(` or `+`. Files written by hand before, such as `march.pdf`,
+  `march-Toms.pdf` or `march/Video/clip.mp4`, or a part the piece no longer has, have to be
+  renamed or removed once by hand. A variant made by hand may stay.
+
+X-Satz copies and never moves or deletes. A file with the same content stays untouched, a
+changed one is replaced under the same name, so a synced folder keeps its older versions.
+Every file is written under a temporary name and renamed in one step. Other files in the
+sections, variants made by hand, files of other pieces or of no piece at all, stay as they
+are.
+
+With `[audio.tags]` in `x-satz.conf` every MP3 gets the tags of the band on its way into a
+section, whether X-Satz made it or a person:
+
+| Tag | Band MP3 | Practice MP3 or group mix |
+|---|---|---|
+| Title | the piece, `march`, with the label of a variant, `march (slow)` | the same |
+| Album | `album` | `album – part`, such as `Marches – Trumpet 1` |
+| Subtitle and grouping | – | the part, with the label of a variant |
+| Artist, album artist, genre | `artist`, `album_artist`, `genre` | the same |
+| Composer, copyright | arranger lines and rights of the MusicXML of the piece | the same |
+| Cover | `cover_path`, else the logo of `[theme]` | the same |
+
+One album per part gives a player all practice files of a part in one list, on a phone or
+in a car as well. The composer and copyright come from the MusicXML that `--distribute`
+builds from, or for `xsatz distribute` from a MusicXML named after the piece in the folder
+of the piece or in a folder inside it. All earlier tags of the copy go, the ID3v1 tag as
+well, the source keeps its own. An SVG cover is drawn as a square PNG.
+
+`xsatz check` takes a folder that holds one folder per piece, the current pieces of the band,
+for example. A folder inside it without files of a piece of its own but with folders holds
+pieces as well, such as the pieces of the percussion alone gathered in one folder. It checks every piece as a distribution would and copies nothing. Then it lists
+the PDFs, MP3s, MIDIs and videos in the sections that belong to none of these pieces, grouped
+by the piece their name or folder gives, with a checked piece written alike, which is most
+likely the same piece misspelt. These are left over from pieces that are no longer played,
+written in another way or extra material. They are only listed, putting them right is a
+matter for a person. The reasons are recorded in
+[ADR 0011](docs/adr/0011-distribute-the-files-to-the-sections.md).
+
 ## Configuration
 
 Values that belong to a band or a person are never part of X-Satz. Put them into
@@ -123,16 +238,24 @@ options win over the file.
 
 ```toml
 [theme]
-logo = "brand/logo.svg"   # relative to the folder of x-satz.conf
+logo_path = "brand/logo.svg"   # relative to the folder of x-satz.conf
 color = "#D6001C"
 ```
 
 | `x-satz.conf` | Option | Meaning |
 |---|---|---|
-| `[theme] logo` | `--logo` | Logo stamped into title block and running header, PNG or SVG. In an SVG, convert text to paths. Without a logo the PDF has none. |
+| `[theme] logo_path` | `--logo` | Logo stamped into title block and running header, PNG or SVG. In an SVG, convert text to paths. Without a logo the PDF has none. |
 | `[theme] color` | `--color` | Accent colour of the rules as `#RRGGBB`. Without it X-Satz takes the accent colour of the logo. |
 | `[output] mscz` | `--mscz`, `--no-mscz` | `true` writes MuseScore's file next to every PDF of `render` and `parts`. |
 | `[output] midi` | `--midi`, `--no-midi` | `true` makes `audio` write every file as MIDI as well. |
+| `[distribute] root_path` | | Folder that holds the folders of the sections, relative to the folder of `x-satz.conf` |
+| `[distribute] pdf_path`, `audio_path`, `video_path` | | Folders inside every section, and inside the folder of a piece, for the PDFs, the MP3s and MIDIs and the videos. Without them the files go into the folder of the section. |
+| `[distribute] score_name`, `band_name` | | Words after the piece in the names of the full score and the band, such as `march - Score.pdf`. Without them the files are called `march.pdf` and `march.mp3`. |
+| `[distribute.sections."NAME"]` | | A section: `path` below the root (default: its name), `parts` as patterns on the part names, `files` from `part`, `practice`, `band`, `score`, `group-score`, `group-audio` and `video` (default: all but the scores), `groups` as patterns on the group names (default: the groups that hold one of its parts), `flat = false` for a folder per piece inside the section, `<section>/<piece>/<pdf_path>/…` (default: `true`, no such folder) |
+| `[distribute.missing."PART"]` | | When a piece lacks `PART`: section name = the part, as a pattern, that the section reads instead |
+| `[groups."NAME"]` | | Parts that belong together, `parts` as patterns on the part names. Their group score and group mix are called `PIECE - NAME.pdf` and `.mp3`. |
+| `[audio.tags] album`, `artist`, `album_artist`, `genre` | | Tags of every MP3 that is distributed. Without `[audio.tags]` the MP3s keep the tags they have. |
+| `[audio.tags] cover_path` | | Cover of the MP3s, PNG, JPEG or SVG, relative to the folder of `x-satz.conf`. Without it the logo of `[theme]` is the cover. |
 
 When MuseScore is not found in its usual install locations, set the environment variable
 `MSCORE` to its executable.
@@ -155,7 +278,7 @@ trumpet.program = 27
 | `[audio] reverb` | Share of every part sent to MuseScore's reverb, 0 to 1. MuseScore's default is 0.3. |
 | `[audio.count_in]` | A count-in "1 – 2 – 1 2 3 4" before the first bar, with `key` (General MIDI drum key) and `dynamic` |
 | `[audio.transpose.…]` | Semitones added to the sounding pitch, by MusicXML instrument sound. The most specific entry wins. |
-| `[audio] soundfont_dir` | MuseScore's SoundFont folder, needed for `swell` and `fade_in` |
+| `[audio] soundfont_path` | MuseScore's SoundFont folder, needed for `swell` and `fade_in` |
 | `[audio.sounds.…]` | Sounds of the MP3s, by instrument sound: `soundfont` (file name without extension), `bank`, `program`, `swell` (samples start at that share of their level) and `fade_in` (longest fade-in in seconds). A family passes all but `program` on to its instruments. |
 | `[audio.sounds.parts."PART"]` | The same keys for one part, by part name |
 
@@ -216,4 +339,5 @@ and licensed under the same licence. Third-party assets keep their own licences,
 X-Satz stands on the work of [MuseScore](https://musescore.org) for the engraving,
 [Bravura](https://github.com/steinbergmedia/bravura) and Academico by Steinberg and
 [EB Garamond](https://github.com/octaviopardo/EBGaramond12) for the fonts,
-and [PyMuPDF](https://pymupdf.readthedocs.io) for reading and finishing PDFs.
+[PyMuPDF](https://pymupdf.readthedocs.io) for reading and finishing PDFs, and
+[Mutagen](https://mutagen.readthedocs.io) for the tags of the MP3s.

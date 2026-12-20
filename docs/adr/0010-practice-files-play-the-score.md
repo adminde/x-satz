@@ -176,7 +176,7 @@ The settings come from the section `[audio]` of `x-satz.conf`
 package as `AudioSettings` ([ADR 0005](0005-package-independent-of-locations.md)):
 `softer`, `reverb`, `count_in` with `key` and `dynamic`, `transpose` with semitones and
 `sounds` with `soundfont`, `bank`, `program`, `swell` and `fade_in`, `sounds.parts` with the
-same keys for a single part by part name, and `soundfont_dir`. A part name is local to
+same keys for a single part by part name, and `soundfont_path`. A part name is local to
 the band like every setting. Transpositions and sounds are nested
 tables by the parts of the MusicXML instrument sound, `[audio.transpose.brass]` with
 `trumpet = -2` for every sound that starts with `brass.trumpet`, and the most specific

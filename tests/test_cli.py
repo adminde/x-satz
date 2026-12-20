@@ -36,7 +36,7 @@ def _parts_with_theme(monkeypatch, tmp_path, pages=2):
 
 def test_settings_file_gives_logo_and_colour(tmp_path, monkeypatch):
     conf = tmp_path / "x-satz.conf"
-    conf.write_text('[theme]\nlogo = "logo.svg"\ncolor = "#711611"\n', encoding="utf-8")
+    conf.write_text('[theme]\nlogo_path = "logo.svg"\ncolor = "#711611"\n', encoding="utf-8")
     stamped = _parts_with_theme(monkeypatch, tmp_path)
 
     assert main(["parts", str(FIXTURE)], settings_file=conf) == 0
@@ -47,7 +47,7 @@ def test_settings_file_gives_logo_and_colour(tmp_path, monkeypatch):
 
 def test_options_win_over_the_settings_file(tmp_path, monkeypatch):
     conf = tmp_path / "x-satz.conf"
-    conf.write_text('[theme]\nlogo = "logo.svg"\ncolor = "#711611"\n', encoding="utf-8")
+    conf.write_text('[theme]\nlogo_path = "logo.svg"\ncolor = "#711611"\n', encoding="utf-8")
     stamped = _parts_with_theme(monkeypatch, tmp_path)
     options = ["--logo", str(tmp_path / "other.svg"), "--color", "#FFFFFF"]
 
@@ -123,3 +123,121 @@ def test_midi_option_wins_over_the_settings_file(tmp_path, monkeypatch, conf, op
     assert main(["audio", str(FIXTURE), *option], settings_file=settings) == 2
 
     assert asked["midi"] is midi
+
+
+def _sections(tmp_path: Path) -> Path:
+    """A settings file with one section for the trombone of the fixture and its folder."""
+    (tmp_path / "band" / "Trombone").mkdir(parents=True)
+    conf = tmp_path / "x-satz.conf"
+    conf.write_text(
+        '[distribute]\nroot_path = "band"\n[distribute.sections.Trombone]\nparts = ["Trombone"]\n',
+        encoding="utf-8",
+    )
+    return conf
+
+
+def test_distribute_copies_existing_files_into_the_sections(tmp_path, capsys):
+    conf = _sections(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "March - Trombone.pdf").write_text("part", encoding="utf-8")
+    (out / "March.mp3").write_text("band", encoding="utf-8")
+
+    assert main(["distribute", str(out), "--dry-run"], settings_file=conf) == 0
+    assert not (tmp_path / "band" / "Trombone" / "March.mp3").exists()
+    assert main(["distribute", str(out)], settings_file=conf) == 0
+
+    assert (tmp_path / "band" / "Trombone" / "March - Trombone.pdf").read_text() == "part"
+    assert "'March' distributed: 2 new, 0 replaced, 0 unchanged" in capsys.readouterr().out
+
+
+def test_distribute_reads_the_folder_of_a_piece_and_check_checks_them_all(tmp_path, capsys):
+    conf = _sections(tmp_path)
+    conf.write_text(
+        '[distribute]\nroot_path = "band"\npdf_path = "Sheets"\n'
+        '[distribute.sections.Trombone]\nparts = ["Trombone"]\n',
+        encoding="utf-8",
+    )
+    sheets = tmp_path / "current" / "March" / "Sheets"
+    sheets.mkdir(parents=True)
+    (sheets / "March - Trombone.pdf").write_text("part", encoding="utf-8")
+    (tmp_path / "band" / "Trombone" / "Polka.pdf").write_text("old", encoding="utf-8")
+
+    assert main(["check", str(tmp_path / "current")], settings_file=conf) == 0
+    assert main(["distribute", str(sheets.parent)], settings_file=conf) == 0
+    target = tmp_path / "band" / "Trombone" / "Sheets" / "March - Trombone.pdf"
+    assert target.read_text(encoding="utf-8") == "part"
+    output = capsys.readouterr().out
+    assert "OK    'March'" in output
+    assert "'Polka': 1 files" in output
+    assert "1 pieces in order, 0 with problems, 1 files of no piece" in output
+
+
+def test_distribute_copies_nothing_when_a_name_does_not_fit(tmp_path, capsys):
+    conf = _sections(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "March - Trombone.pdf").write_text("part", encoding="utf-8")
+    (out / "March - Tuba.pdf").write_text("part", encoding="utf-8")
+
+    assert main(["distribute", str(out)], settings_file=conf) == 1
+
+    assert not list((tmp_path / "band").rglob("*.pdf"))
+    out = capsys.readouterr().out
+    assert "FAIL  distribution of 'March': nothing copied, 1 problems" in out
+    assert "no section gets the part 'Tuba'" in out
+
+
+def test_parts_distribute_builds_in_a_temporary_folder(tmp_path, monkeypatch):
+    from xsatz import musescore, parts
+
+    conf = _sections(tmp_path)
+    used = {}
+
+    def render_parts(source, out_dir=None, mscz=False):
+        used["out_dir"] = Path(out_dir)
+        pdf = Path(out_dir) / "entchen - Trombone.pdf"
+        pdf.write_text("pdf", encoding="utf-8")
+        return parts.PartsResult(Path(source), [parts.Part("Trombone", pdf, 1, 12.0)], "")
+
+    monkeypatch.setattr(musescore, "version", lambda: "4.7")
+    monkeypatch.setattr(parts, "render_parts", render_parts)
+
+    assert main(["parts", str(FIXTURE), "--distribute"], settings_file=conf) == 0
+
+    assert (tmp_path / "band" / "Trombone" / "entchen - Trombone.pdf").read_text() == "pdf"
+    assert used["out_dir"] != FIXTURE.parent
+    assert not used["out_dir"].exists()
+
+
+def test_parts_distribute_checks_the_sections_before_building(tmp_path, monkeypatch, capsys):
+    from xsatz import musescore, parts
+
+    conf = _sections(tmp_path)
+    (tmp_path / "band" / "Trombone" / "entchen.pdf").write_text("old", encoding="utf-8")
+    monkeypatch.setattr(musescore, "version", lambda: "4.7")
+    monkeypatch.setattr(parts, "render_parts", lambda *a, **k: pytest.fail("built anyway"))
+
+    assert main(["parts", str(FIXTURE), "--distribute"], settings_file=conf) == 1
+
+    assert "entchen.pdf is no file X-Satz writes for 'entchen'" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("args", "conf", "message"),
+    [
+        (["parts", str(FIXTURE), "--dry-run"], False, "need --distribute"),
+        (["parts", str(FIXTURE), "--distribute"], None, "needs sections"),
+        (["render", str(FIXTURE), "--distribute", "--fmt", "png"], False, "--fmt pdf"),
+        (["audio", str(FIXTURE), str(FIXTURE), "--distribute", "--piece", "A"], False, "one"),
+        (["distribute", str(FIXTURE)], None, "needs sections"),
+    ],
+)
+def test_options_of_a_distribution_that_cannot_work_are_errors(
+    tmp_path, capsys, args, conf, message
+):
+    settings = _sections(tmp_path) if conf is False else None
+
+    assert main(args, settings_file=settings) == 2
+
+    assert message in capsys.readouterr().out

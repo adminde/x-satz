@@ -95,7 +95,7 @@ class AudioSettings:
 
     ``transpose`` and ``sounds`` are keyed by the start of the MusicXML instrument sound,
     the longest match wins. ``parts`` changes the sound of single parts by part name.
-    ``soundfont_dir`` holds the SoundFonts to shape and their shaped copies. Without
+    ``soundfont_path`` holds the SoundFonts to shape and their shaped copies. Without
     ``reverb`` MuseScore sends its own share. ``softer`` is how many decibels the other
     parts play softer in a practice file.
     """
@@ -103,7 +103,7 @@ class AudioSettings:
     transpose: dict[str, int] = field(default_factory=dict)
     sounds: dict[str, Sound] = field(default_factory=dict)
     parts: dict[str, PartSound] = field(default_factory=dict)
-    soundfont_dir: Path | None = None
+    soundfont_path: Path | None = None
     count_in: CountIn | None = None
     reverb: float | None = None
     softer: float = 15.0

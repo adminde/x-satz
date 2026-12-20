@@ -256,7 +256,7 @@ def test_a_shaped_soundfont_is_written_once_and_played_instead(
     font.write_bytes(sf2([(0, 27, -12000)], [_swelling(1000, 400)]))
     sounds = [Sound("Orchestra", 0, 27, 0.5, 0.01), None, Sound("Other", 0, 1)]
     monkeypatch.setattr(audio, "part_sounds", lambda root, settings: sounds)
-    settings = AudioSettings(soundfont_dir=font.parent)
+    settings = AudioSettings(soundfont_path=font.parent)
 
     res = render_audio(DORICO_LIKE, tmp_path / "out", settings)
 
@@ -270,13 +270,13 @@ def test_a_shaped_soundfont_is_written_once_and_played_instead(
     assert copy.stat().st_mtime_ns == written
 
 
-def test_shaping_needs_the_soundfont_dir_and_file(tmp_path, fake_musescore, monkeypatch):
+def test_shaping_needs_the_soundfont_path_and_file(tmp_path, fake_musescore, monkeypatch):
     from xsatz import audio
 
     sounds = [Sound("Orchestra", 0, 27, 0.5), None, None]
     monkeypatch.setattr(audio, "part_sounds", lambda root, settings: sounds)
 
-    with pytest.raises(ValueError, match="soundfont_dir"):
+    with pytest.raises(ValueError, match="soundfont_path"):
         render_audio(DORICO_LIKE, tmp_path, AudioSettings())
     with pytest.raises(ValueError, match="Orchestra.sf2"):
-        render_audio(DORICO_LIKE, tmp_path, AudioSettings(soundfont_dir=tmp_path))
+        render_audio(DORICO_LIKE, tmp_path, AudioSettings(soundfont_path=tmp_path))
