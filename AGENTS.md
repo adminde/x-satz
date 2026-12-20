@@ -132,7 +132,7 @@ path, no interactive input, no global state.
 
 ```
 src/xsatz/
-  cli.py        # argparse subcommands: doctor, info, render, parts, audio
+  cli.py        # argparse subcommands: doctor, info, render, parts, audio, distribute, check
   musescore.py  # find MuseScore (env MSCORE) and run it headless
   xmlinfo.py    # MusicXML analysis (.musicxml/.xml/.mxl)
   config.py     # x-satz.conf for the command line, never read by the API (ADR 0003)
@@ -144,6 +144,8 @@ src/xsatz/
   sounds.py     # sounding copy of the MusicXML and the sounds of the parts (ADR 0010)
   audio.py      # MP3 and MIDI of the band and one practice file per part (ADR 0010)
   soundfont.py  # shaped copies of SF2 SoundFonts: later sample starts, shorter fade-ins
+  distribute.py # copies of the files of a piece in the folders of the sections (ADR 0011)
+  tags.py       # tags of the MP3s that are distributed, with mutagen (ADR 0011)
   styles/       # score.mss and part.mss, the styles shipped with the package
 tests/          # pytest, fixtures: entchen.musicxml (public domain), dorico_like.musicxml (self-made)
 tools/gates/    # the gate, verify.py
@@ -173,12 +175,20 @@ xsatz render PIECE.musicxml --out OUT --logo LOGO.png
 xsatz render PIECE.musicxml --out OUT/raw --raw     # as MuseScore imports it
 xsatz parts PIECE.musicxml --out OUT/parts          # one PDF per part
 xsatz audio PIECE.musicxml --out OUT/audio         # MP3 of the band and per part, --midi too
+xsatz parts PIECE.musicxml --distribute --dry-run  # check the sections of x-satz.conf
+xsatz distribute CURRENT/PIECE --dry-run           # the same for files that exist already
+xsatz check CURRENT                                # every piece of a folder, copies nothing
 ```
 
-The scores are originals. The logo reaches X-Satz only through `--logo` or `[theme] logo` in
+The scores are originals. The logo reaches X-Satz only through `--logo` or `[theme] logo_path` in
 `x-satz.conf`, its accent colour through `--color` or `[theme] color`
 ([ADR 0003](docs/adr/0003-public-repository-without-protected-or-personal-data.md)). The file
 names of the scores are those of the pieces. Do not copy them into the repository.
+
+The folders of the sections are just as local. Only `[distribute] root_path` in `x-satz.conf`
+names them ([ADR 0011](docs/adr/0011-distribute-the-files-to-the-sections.md)). While
+developing it points to a copy, never to the folders the band reads, and section names,
+part names and folder layouts of the band stay out of the repository.
 
 ## Current phase: 2 – one readable part per instrument on at most 2 pages
 

@@ -151,9 +151,9 @@ def _shaped(sounds: list[Sound | None], settings: AudioSettings, result: AudioRe
     for index, sound in enumerate(sounds):
         if sound is None or (sound.swell is None and sound.fade_in is None):
             continue
-        if settings.soundfont_dir is None:
-            raise ValueError("audio.soundfont_dir is needed to shape a SoundFont")
-        file = settings.soundfont_dir / f"{sound.soundfont}.sf2"
+        if settings.soundfont_path is None:
+            raise ValueError("audio.soundfont_path is needed to shape a SoundFont")
+        file = settings.soundfont_path / f"{sound.soundfont}.sf2"
         if not file.is_file():
             raise ValueError(f"{file}: no SF2 SoundFont to shape")
         groups.setdefault(Shaping(file, sound.swell, sound.fade_in), []).append(index)

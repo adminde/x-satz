@@ -45,7 +45,7 @@ Personal and organisational data:
   says which band the project comes from.
 - Texts of a piece, such as its title and credits, come from its MusicXML. Everything else
   comes from configuration: the settings file `x-satz.conf` and command line options. The
-  logo of the band lives outside the repository and is passed with `[theme] logo` or
+  logo of the band lives outside the repository and is passed with `[theme] logo_path` or
   `--logo`, its accent colour with `[theme] color` or `--color` as `#RRGGBB`. Without a
   colour X-Satz takes the accent colour of the logo.
 - `x-satz.conf`, `.env` files and other local configuration files are git-ignored, and a
@@ -53,10 +53,13 @@ Personal and organisational data:
   documents the keys with neutral placeholders, and a test reads it.
 - The command line reads `x-satz.conf`, written in TOML, from the directory it is started
   in. TOML groups settings in sections and is read by `tomllib` from the Python standard
-  library. The section `[theme]` holds `logo` and `color`, and a relative logo path counts
-  from the folder of the file. An unknown section or key stops the command with an error,
-  so that a typo does not go unnoticed. Command line options win over the file. The API never reads a file on its own and takes every value as
-  an argument ([ADR 0005](0005-package-independent-of-locations.md)).
+  library. The section `[theme]` holds `logo_path` and `color`. Every key that names a
+  file or a folder ends in `_path`, such as `logo_path`, `root_path` or `soundfont_path`,
+  because more people understand the word than `dir` or `folder`, and a relative path
+  counts from the folder of the file. An unknown section or key stops the command with an
+  error, so that a typo does not go unnoticed. Command line options win over the file. The
+  API never reads a file on its own and takes every value as an argument
+  ([ADR 0005](0005-package-independent-of-locations.md)).
 
 Package metadata in `pyproject.toml` (project name, authors, licence) is about the software,
 not about the scores, and stays there.

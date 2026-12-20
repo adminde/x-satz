@@ -313,6 +313,15 @@ def _strip_in_c(root: ET.Element) -> int:
     return stripped
 
 
+def part_names(root: ET.Element) -> list[str]:
+    """Names of the parts as the prepared copy holds them, so as parts and audio name them."""
+    names = []
+    for score_part in root.findall("part-list/score-part"):
+        name = score_part.findtext("part-name") or score_part.get("id", "")
+        names.append(name[: -len(IN_C)] if name.endswith(IN_C) else name)
+    return names
+
+
 def _group(number: int, kind: str, symbol: str = "", barline: str = "") -> ET.Element:
     group = ET.Element("part-group", {"type": kind, "number": str(number)})
     if symbol:

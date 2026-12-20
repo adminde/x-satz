@@ -10,16 +10,33 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from xsatz.distribute import KINDS, DistributeSettings, Group, Missing, Section
+from xsatz.parts import UNSAFE
 from xsatz.sounds import STICKS, AudioSettings, CountIn, PartSound, Sound
+from xsatz.tags import TagSettings
 
 SETTINGS_FILE = "x-satz.conf"
 # Sections and keys the settings file may hold. Anything else is most likely a typo, which
-# would otherwise be ignored without a word.
-KEYS = {
-    "theme": {"logo", "color"},
-    "audio": {"softer", "reverb", "count_in", "transpose", "sounds", "soundfont_dir"},
+# would otherwise be ignored without a word. The keys of [groups] are the names of the groups.
+KEYS: dict[str, set[str] | None] = {
+    "theme": {"logo_path", "color"},
+    "audio": {"softer", "reverb", "count_in", "transpose", "sounds", "soundfont_path", "tags"},
     "output": {"mscz", "midi"},
+    "distribute": {
+        "root_path",
+        "pdf_path",
+        "audio_path",
+        "video_path",
+        "score_name",
+        "band_name",
+        "sections",
+        "missing",
+    },
+    "groups": None,
 }
+SECTION_KEYS = {"path", "parts", "files", "groups", "flat"}
+GROUP_KEYS = {"parts"}
+TAG_KEYS = {"album", "artist", "album_artist", "genre", "cover_path"}
 COUNT_IN_KEYS = {"key", "dynamic"}
 SOUND_KEYS = {"soundfont", "bank", "program", "swell", "fade_in"}
 DYNAMICS = {"ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"}
@@ -34,6 +51,7 @@ class Settings:
     mscz: bool = False
     # Whether audio writes every file as MIDI as well.
     midi: bool = False
+    distribute: DistributeSettings = field(default_factory=DistributeSettings)
 
 
 def read_settings(path: str | Path) -> Settings:
@@ -53,11 +71,12 @@ def read_settings(path: str | Path) -> Settings:
     for section, values in data.items():
         if section not in KEYS or not isinstance(values, dict):
             raise ValueError(f"{path}: unknown section [{section}]")
+        allowed = KEYS[section]
         for key in values:
-            if key not in KEYS[section]:
+            if allowed is not None and key not in allowed:
                 raise ValueError(f"{path}: unknown key {key!r} in [{section}]")
     theme = data.get("theme", {})
-    logo = str(theme.get("logo", "")).strip()
+    logo = str(theme.get("logo_path", "")).strip()
     color = str(theme.get("color", "")).strip()
     try:
         audio = _audio(data.get("audio", {}), path.parent)
@@ -67,13 +86,120 @@ def read_settings(path: str | Path) -> Settings:
     for key in KEYS["output"]:
         if not isinstance(output.get(key, False), bool):
             raise ValueError(f"{path}: [output] {key} must be true or false")
+    try:
+        groups = _groups(data.get("groups", {}))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{path}: [groups] {exc}") from exc
+    try:
+        distribute = _distribute(data.get("distribute", {}), groups, path.parent)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{path}: [distribute] {exc}") from exc
+    if "tags" in data.get("audio", {}):
+        try:
+            distribute.tags = _tags(data["audio"]["tags"], path.parent, logo)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{path}: [audio.tags] {exc}") from exc
     return Settings(
         logo=path.parent / logo if logo else None,
         color=color or None,
         audio=audio,
         mscz=output.get("mscz", False),
         midi=output.get("midi", False),
+        distribute=distribute,
     )
+
+
+def _text(value: object, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be a text")
+    return value.strip()
+
+
+def _file_word(value: object, name: str) -> str:
+    """A text that becomes part of file names."""
+    text = _text(value, name)
+    if UNSAFE.search(text):
+        raise ValueError(f"{name} must not hold characters that file names do not allow")
+    return text
+
+
+def _patterns(value: object, name: str) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ValueError(f"{name} must be a list of texts")
+    return [item.strip() for item in value if item.strip()]
+
+
+def _groups(data: dict) -> list[Group]:
+    groups = []
+    for name, value in data.items():
+        entry = _table(value, name, GROUP_KEYS)
+        parts = _patterns(entry.get("parts"), f"{name}.parts")
+        if not parts:
+            raise ValueError(f"{name}.parts must name at least one part")
+        groups.append(Group(_file_word(name, "a group name"), parts))
+    return groups
+
+
+def _distribute(data: dict, groups: list[Group], folder: Path) -> DistributeSettings:
+    """The sections and names of the distribution. The root counts from ``folder``."""
+    settings = DistributeSettings(groups=groups)
+    for key in ("pdf_path", "audio_path", "video_path"):
+        if key in data:
+            setattr(settings, key, _text(data[key], key))
+    for key in ("score_name", "band_name"):
+        if key in data:
+            setattr(settings, key, _file_word(data[key], key))
+    names = {settings.score_name.casefold(), settings.band_name.casefold()} - {""}
+    for group in groups:
+        if group.name.casefold() in names:
+            raise ValueError(f"the group {group.name!r} has the score name or the band name")
+    sections = _table(data.get("sections", {}), "sections")
+    if sections and "root_path" not in data:
+        raise ValueError("root_path must name the folder that holds the sections")
+    root = data.get("root_path")
+    root = folder / Path(_text(root, "root_path")).expanduser() if root is not None else folder
+    for name, value in sections.items():
+        entry = _table(value, f"sections.{name}", SECTION_KEYS)
+        inner = _text(entry.get("path", name), f"sections.{name}.path")
+        parts = _patterns(entry.get("parts", []), f"sections.{name}.parts")
+        section = Section(name, root / inner, parts)
+        if "files" in entry:
+            files = _patterns(entry["files"], f"sections.{name}.files")
+            unknown = set(files) - set(KINDS)
+            if unknown:
+                raise ValueError(
+                    f"sections.{name}.files knows no {sorted(unknown)[0]!r}, "
+                    f"only {', '.join(KINDS)}"
+                )
+            section.files = frozenset(files)
+        if "groups" in entry:
+            section.groups = _patterns(entry["groups"], f"sections.{name}.groups")
+        if "flat" in entry:
+            if not isinstance(entry["flat"], bool):
+                raise ValueError(f"sections.{name}.flat must be true or false")
+            section.flat = entry["flat"]
+        settings.sections.append(section)
+    for part, value in _table(data.get("missing", {}), "missing").items():
+        readers = _table(value, f"missing.{part}")
+        unknown = set(readers) - set(sections)
+        if unknown:
+            raise ValueError(f"missing.{part} names {sorted(unknown)[0]!r}, which is no section")
+        settings.missing.append(
+            Missing(part, {name: _text(v, f"missing.{part}.{name}") for name, v in readers.items()})
+        )
+    return settings
+
+
+def _tags(data: dict, folder: Path, logo: str) -> TagSettings:
+    """The tags of the MP3s. Without a cover of its own the logo of the theme is the cover."""
+    data = _table(data, "tags", TAG_KEYS)
+    tags = TagSettings()
+    for key in ("album", "artist", "album_artist", "genre"):
+        if key in data:
+            setattr(tags, key, _text(data[key], key))
+    cover = _text(data["cover_path"], "cover_path") if "cover_path" in data else logo
+    tags.cover = folder / Path(cover).expanduser() if cover else None
+    return tags
 
 
 def _number(value: object, name: str) -> float:
@@ -119,10 +245,10 @@ def _audio(data: dict, folder: Path) -> AudioSettings:
         entry = _table(value, f"sounds.parts.{name}", SOUND_KEYS)
         settings.parts[name] = PartSound(**_sound_values(entry, f"sounds.parts.{name}"))
     _sounds(sounds, "", {}, settings.sounds)
-    if "soundfont_dir" in data:
-        if not isinstance(data["soundfont_dir"], str) or not data["soundfont_dir"].strip():
-            raise ValueError("soundfont_dir must be a folder")
-        settings.soundfont_dir = folder / Path(data["soundfont_dir"].strip()).expanduser()
+    if "soundfont_path" in data:
+        if not isinstance(data["soundfont_path"], str) or not data["soundfont_path"].strip():
+            raise ValueError("soundfont_path must be a folder")
+        settings.soundfont_path = folder / Path(data["soundfont_path"].strip()).expanduser()
     return settings
 
 
