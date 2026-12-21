@@ -52,8 +52,18 @@ rev in `.pre-commit-config.yaml`; change both together.
 - Work on `feature/<name>`, `fix/<name>` or `chore/<name>` and bring it into `main` only
   through a pull request, merged as a merge commit while the gate of its newest commit is
   green ([ADR 0007](docs/adr/0007-a-change-is-done-when-the-gate-is-green.md)).
-- Read `git status` before every `git add` and stage your own files one by one, never with
-  `git add -A` or `git add .`.
+  Before the pull request, commit everything and merge the newest `origin/main` into the
+  branch, since other sessions merge in between. When the merge brings changes to files of
+  the branch, read their diff with `git diff HEAD...origin/main`, not only its stat.
+- The description of a pull request states the result of every stage of the gate and the
+  commit it ran on. The CI has no MuseScore, so the local run is the only evidence for the
+  stage `render`.
+- Use a worktree of your own when other sessions share the checkout, and never touch their
+  uncommitted changes. Read `git status` before every `git add` and stage your own files
+  one by one, never with `git add -A` or `git add .`.
+- Clean up as soon as the pull request is merged: delete the branch locally and on
+  `origin` (`gh pr merge --merge --delete-branch`), remove your worktree and delete the
+  output of your own trial runs. Nothing of the work is left for the maintainer to clean up.
 - Write commit messages as one English sentence in the imperative, subject at most 72
   characters, for example `Match the page margins of Dorico`. One commit per coherent change.
 - Give new code tests (`pytest`). Look at the pages before and after every style or
