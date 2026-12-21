@@ -135,7 +135,7 @@ src/xsatz/
   cli.py        # argparse subcommands: doctor, info, render, parts, audio, distribute, check
   musescore.py  # find MuseScore (env MSCORE) and run it headless
   xmlinfo.py    # MusicXML analysis (.musicxml/.xml/.mxl)
-  config.py     # x-satz.conf for the command line, never read by the API (ADR 0003)
+  config.py     # settings from x-satz.conf or from a dict of the same tables (ADR 0003, 0005)
   prepare.py    # prepared copy of the MusicXML before MuseScore reads it (ADR 0008)
   render.py     # MusicXML -> pdf/png/mscz/mid through MuseScore, prepared and styled
   parts.py      # one PDF per part, extracted by MuseScore and fitted to 2 pages (ADR 0009)
