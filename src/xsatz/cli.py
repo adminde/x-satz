@@ -298,6 +298,8 @@ def _audio_files(a: argparse.Namespace, out: Path | None) -> int:
                 print(f"      WARNING: no General MIDI drum key for {name!r}")
         for shaped in res.shaped:
             print(f"      plays the shaped SoundFont {shaped}")
+        for chapter in res.chapters:
+            print(f"      chapter at {chapter.start_ms / 1000:7.1f} s: {chapter.title}")
         if res.full_midi:
             print(f"      {res.full_midi}")
         mixes = res.practice + res.groups

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from xsatz import musescore
+from xsatz.chapters import Chapter, chapters, repeats, titled_marks, with_chapters
 from xsatz.groups import Group, members
 from xsatz.mscz import AudioTrack, play_unisons_once, set_audio
 from xsatz.parts import part_file_name
@@ -61,6 +62,8 @@ class AudioResult:
     sounds: SoundsResult | None = None
     master_db: float = 0.0
     shaped: list[Path] = field(default_factory=list)
+    # The chapters every MP3 carries, at the titled rehearsal marks.
+    chapters: list[Chapter] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -108,6 +111,7 @@ def render_audio(
         sounds = _shaped(part_sounds(root, settings), settings, result)
         count_in = {i for i, (part_id, _, _) in enumerate(staves) if part_id == COUNT_IN_ID}
         data = _midi(score, work, out_dir / f"{source.stem}.mid", staves, result) if midi else None
+        result.chapters = _chapters(root, score, work, result)
         result.master_db = _master(score, work, sounds, settings, count_in, result)
         target = out_dir / f"{source.stem}.mp3"
         result.full = _mp3(score, work, target, sounds, settings, None, count_in, result)
@@ -269,7 +273,30 @@ def _mix(
     play_unisons_once(mixed, loud or ())
     bitrate = ["-b", BITRATE] if target.suffix == ".mp3" else []
     result.log += _run([*bitrate, "-o", str(target), str(mixed)])
-    return target if target.exists() else None
+    if not target.exists():
+        return None
+    if target.suffix == ".mp3" and result.chapters:
+        target.write_bytes(with_chapters(target.read_bytes(), result.chapters))
+    return target
+
+
+def _chapters(root: ET.Element, score: Path, work: Path, result: AudioResult) -> list[Chapter]:
+    """The chapters of the sounding copy ``root``, timed by the MIDI of ``score``.
+
+    Without a titled rehearsal mark MuseScore is not started for them.
+    """
+    if not titled_marks(root):
+        return []
+    if repeats(root):
+        result.log += "\nThe music repeats or jumps, so the MP3s get no chapters."
+        return []
+    midi = result.full_midi
+    if midi is None:
+        midi = work / "timing.mid"
+        result.log += _run(["-o", str(midi), str(score)])
+        if not midi.exists():
+            return []
+    return chapters(root, midi.read_bytes())
 
 
 def _run(args: list[str]) -> str:
