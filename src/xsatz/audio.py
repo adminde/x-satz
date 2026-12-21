@@ -1,7 +1,8 @@
 """MusicXML -> MP3s and MIDIs for practising, through MuseScore (ADR 0010).
 
-One MP3 of the whole band and one practice MP3 per part in which the other parts play
-softer, on request also as MIDI. MuseScore imports the sounding copy of ``xsatz.sounds``.
+One MP3 of the whole band, one practice MP3 per part in which the other parts play softer
+and one mix per group of parts in which the parts outside the group play softer (ADR 0012),
+on request also as MIDI. MuseScore imports the sounding copy of ``xsatz.sounds``.
 The MP3s are exported from MuseScore's file with the sounds and volumes of
 ``xsatz.mscz.set_audio``. The practice MIDIs are copies of the MIDI with lower velocities in
 the tracks of the other parts, because the MIDI export does not read the mixer.
@@ -19,6 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from xsatz import musescore
+from xsatz.groups import Group, members
 from xsatz.mscz import AudioTrack, play_unisons_once, set_audio
 from xsatz.parts import part_file_name
 from xsatz.prepare import DOCTYPE, PrepareResult, prepare
@@ -52,6 +54,8 @@ class AudioResult:
     full: Path | None
     full_midi: Path | None = None
     practice: list[PracticeFile] = field(default_factory=list)
+    # The mixes of the groups, named after the group.
+    groups: list[PracticeFile] = field(default_factory=list)
     log: str = ""
     prepared: PrepareResult | None = None
     sounds: SoundsResult | None = None
@@ -68,12 +72,15 @@ def render_audio(
     out_dir: str | Path | None = None,
     settings: AudioSettings | None = None,
     midi: bool = False,
+    groups: list[Group] | None = None,
 ) -> AudioResult:
     """Write ``<stem>.mp3`` and ``<stem> - <part>.mp3`` for every part of ``source``.
 
-    With ``midi`` the same files are written as MIDI as well. In a practice file the other
-    parts play ``settings.softer`` decibels softer, the count-in never. Without ``out_dir``
-    the files are written next to ``source``.
+    Every group of ``groups`` that holds some but not all parts gets ``<stem> - <group>.mp3``
+    as well. With ``midi`` the same files are written as MIDI as well. In a practice file the
+    other parts play ``settings.softer`` decibels softer, in the mix of a group the parts
+    outside the group, the count-in never. Without ``out_dir`` the files are written next to
+    ``source``. Raises ValueError for a group with the name of a part.
     """
     source = Path(source)
     settings = settings or AudioSettings()
@@ -90,36 +97,45 @@ def render_audio(
             f'<?xml version="1.0" encoding="UTF-8"?>\n{DOCTYPE}\n{body}\n', encoding="utf-8"
         )
         result = AudioResult(source, None, prepared=prepared, sounds=changes)
+        staves = _staves(root)
+        played = [i for i, (part_id, _, _) in enumerate(staves) if part_id != COUNT_IN_ID]
+        chosen = members(groups or [], [staves[i][1] for i in played])
         score = work / f"{source.stem}.mscz"
         result.log += _run(["-o", str(score), str(copy_path)])
         if not score.exists():
             result.log = result.log[-2000:]
             return result
-        staves = _staves(root)
         sounds = _shaped(part_sounds(root, settings), settings, result)
         count_in = {i for i, (part_id, _, _) in enumerate(staves) if part_id == COUNT_IN_ID}
         data = _midi(score, work, out_dir / f"{source.stem}.mid", staves, result) if midi else None
         result.master_db = _master(score, work, sounds, settings, count_in, result)
         target = out_dir / f"{source.stem}.mp3"
         result.full = _mp3(score, work, target, sounds, settings, None, count_in, result)
-        first = 0
-        for index, (part_id, name, count) in enumerate(staves):
-            own = set(range(first, first + count))
-            first += count
-            if part_id == COUNT_IN_ID:
-                continue
+        mixes = [(staves[i][1], {i}) for i in played]
+        mixes += [(group.name, {played[i] for i in held}) for group, held in chosen]
+        for number, (name, loud) in enumerate(mixes):
             target = out_dir / part_file_name(source.stem, name, "mp3")
-            mp3 = _mp3(score, work, target, sounds, settings, index, count_in, result)
-            practice = PracticeFile(name, mp3)
+            mix = PracticeFile(
+                name, _mp3(score, work, target, sounds, settings, loud, count_in, result)
+            )
             if data is not None:
+                own = _tracks(staves, loud)
                 quiet = set(range(track_count(data))) - own - _count_in_tracks(staves)
-                practice.midi = out_dir / part_file_name(source.stem, name, "mid")
-                practice.midi.write_bytes(
-                    scale_velocities(data, quiet, 10 ** (-settings.softer / 40))
-                )
-            result.practice.append(practice)
+                mix.midi = out_dir / part_file_name(source.stem, name, "mid")
+                mix.midi.write_bytes(scale_velocities(data, quiet, 10 ** (-settings.softer / 40)))
+            (result.practice if number < len(played) else result.groups).append(mix)
     result.log = result.log[-2000:]
     return result
+
+
+def _tracks(staves: list[tuple[str, str, int]], parts: set[int]) -> set[int]:
+    """The MIDI tracks of ``parts``, one per staff in the order of the parts."""
+    tracks, first = set(), 0
+    for index, (_, _, count) in enumerate(staves):
+        if index in parts:
+            tracks |= set(range(first, first + count))
+        first += count
+    return tracks
 
 
 def _midi(
@@ -218,17 +234,18 @@ def _mp3(
     target: Path,
     sounds: list[Sound | None],
     settings: AudioSettings,
-    own: int | None,
+    loud: set[int] | None,
     count_in: set[int],
     result: AudioResult,
 ) -> Path | None:
-    """Export ``score`` as MP3 to ``target``, as practice file of the part ``own`` if given.
+    """Export ``score`` as MP3 to ``target``, as a mix of the parts ``loud`` if given.
 
-    In a practice file the other parts except the count-in play softer, and of every unison
-    of parts with the same samples the own part sounds. MuseScore crashes when a conversion
-    job holds MP3 exports, so every MP3 takes a run of its own.
+    In such a mix, a practice file or the mix of a group, the other parts except the count-in
+    play softer, and of every unison of parts with the same samples a loud part sounds.
+    MuseScore crashes when a conversion job holds MP3 exports, so every MP3 takes a run of
+    its own.
     """
-    return _mix(score, work, target, sounds, settings, own, count_in, result.master_db, result)
+    return _mix(score, work, target, sounds, settings, loud, count_in, result.master_db, result)
 
 
 def _mix(
@@ -237,7 +254,7 @@ def _mix(
     target: Path,
     sounds: list[Sound | None],
     settings: AudioSettings,
-    own: int | None,
+    loud: set[int] | None,
     count_in: set[int],
     master_db: float,
     result: AudioResult,
@@ -246,10 +263,10 @@ def _mix(
     shutil.copyfile(score, mixed)
     tracks = []
     for index, sound in enumerate(sounds):
-        softer = own is not None and index != own and index not in count_in
+        softer = loud is not None and index not in loud and index not in count_in
         tracks.append(AudioTrack(sound, -settings.softer if softer else 0.0, settings.reverb))
     set_audio(mixed, tracks, master_db)
-    play_unisons_once(mixed, own)
+    play_unisons_once(mixed, loud or ())
     bitrate = ["-b", BITRATE] if target.suffix == ".mp3" else []
     result.log += _run([*bitrate, "-o", str(target), str(mixed)])
     return target if target.exists() else None

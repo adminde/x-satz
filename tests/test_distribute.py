@@ -577,12 +577,19 @@ def test_the_results_of_the_build_commands_become_outputs(tmp_path):
     score, part, mp3, mid = files(tmp_path, "March.pdf", "March - Snare.pdf", "a.mp3", "b.mid")
     rendered = RenderResult(tmp_path / "March.musicxml", [score], "")
     parts = PartsResult(score, [Part("Snare", part), Part("Tuba", tmp_path / "missing.pdf")], "")
+    parts.groups = [Part("Drums", score), Part("Brass", tmp_path / "missing.pdf")]
     audio = AudioResult(score, mp3, mid, [PracticeFile("Snare", mp3, None)])
+    audio.groups = [PracticeFile("Drums", mp3, mid)]
 
     assert outputs_of_render(rendered) == [Output(SCORE, score)]
-    assert outputs_of_parts(parts) == [Output(PART, part, "Snare")]
+    assert outputs_of_parts(parts) == [
+        Output(PART, part, "Snare"),
+        Output(GROUP_SCORE, score, "Drums"),
+    ]
     assert outputs_of_audio(audio) == [
         Output(BAND, mp3),
         Output(BAND, mid),
         Output(PRACTICE, mp3, "Snare"),
+        Output(GROUP_AUDIO, mp3, "Drums"),
+        Output(GROUP_AUDIO, mid, "Drums"),
     ]

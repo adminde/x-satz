@@ -297,6 +297,17 @@ def test_the_sections_and_groups_of_the_distribution_are_read(tmp_path):
     assert settings.sections[0].files == DEFAULT_FILES
 
 
+def test_the_groups_are_read_without_a_distribution(tmp_path):
+    conf = tmp_path / "x-satz.conf"
+    conf.write_text('[groups."Low Brass"]\nparts = ["Trombone*", "Tuba"]\n', encoding="utf-8")
+
+    settings = read_settings(conf)
+
+    assert settings.groups == [Group("Low Brass", ["Trombone*", "Tuba"])]
+    # The distribution gives the files of the same groups to the sections.
+    assert settings.distribute.groups == settings.groups
+
+
 def test_the_tags_take_the_logo_as_cover_unless_they_name_one(tmp_path):
     conf = tmp_path / "x-satz.conf"
     tags = '[audio.tags]\nalbum = "Marches"\nartist = "The Band"\ngenre = "Brass"\n'

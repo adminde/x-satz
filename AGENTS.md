@@ -148,12 +148,13 @@ src/xsatz/
   config.py     # settings from x-satz.conf or from a dict of the same tables (ADR 0003, 0005)
   prepare.py    # prepared copy of the MusicXML before MuseScore reads it (ADR 0008)
   render.py     # MusicXML -> pdf/png/mscz/mid through MuseScore, prepared and styled
-  parts.py      # one PDF per part, extracted by MuseScore and fitted to 2 pages (ADR 0009)
+  parts.py      # one PDF per part, fitted to 2 pages, and per group (ADR 0009, ADR 0012)
   mscz.py       # edits of MuseScore's own files between import and export (ADR 0008-0010)
   theme.py      # logo and accent rules stamped into the finished PDF (ADR 0008)
   sounds.py     # sounding copy of the MusicXML and the sounds of the parts (ADR 0010)
-  audio.py      # MP3 and MIDI of the band and one practice file per part (ADR 0010)
+  audio.py      # MP3 and MIDI of the band, one practice file per part and group (ADR 0010)
   soundfont.py  # shaped copies of SF2 SoundFonts: later sample starts, shorter fade-ins
+  groups.py     # groups of parts that get a score and a mix of their own (ADR 0012)
   distribute.py # copies of the files of a piece in the folders of the sections (ADR 0011)
   tags.py       # tags of the MP3s that are distributed, with mutagen (ADR 0011)
   styles/       # score.mss and part.mss, the styles shipped with the package
@@ -183,7 +184,7 @@ elsewhere with `--out`:
 ```
 xsatz render PIECE.musicxml --out OUT --logo LOGO.png
 xsatz render PIECE.musicxml --out OUT/raw --raw     # as MuseScore imports it
-xsatz parts PIECE.musicxml --out OUT/parts          # one PDF per part
+xsatz parts PIECE.musicxml --out OUT/parts          # one PDF per part and per group
 xsatz audio PIECE.musicxml --out OUT/audio         # MP3 of the band and per part, --midi too
 xsatz parts PIECE.musicxml --distribute --dry-run  # check the sections of x-satz.conf
 xsatz distribute CURRENT/PIECE --dry-run           # the same for files that exist already
