@@ -32,7 +32,8 @@ MusicXML export and produces these files on its own, with free software only.
   brass read in C and play in B flat, for example.
 - **Distributes the files to the sections of the band:** every section's folder gets its
   parts, practice files, group files, videos and the band, checked for complete and consistent names
-  first, the MP3s with the tags of the band. `xsatz check` lists what does not fit yet.
+  first, the MP3s with the tags of the band. `xsatz check` lists what does not fit yet,
+  `xsatz archive` takes a piece out of the sections and into the archive.
 - **Designs the title block and running header** with your band's logo and accent colour,
   passed in as configuration, never stored in the repository.
 - **Keeps the page printable:** nothing sits closer than 5 mm to the edge of the paper.
@@ -102,6 +103,7 @@ This writes one PDF per instrument, such as `march - Trumpet 1.pdf`, next to `ma
 | `xsatz audio SCORE.musicxml` | Writes an MP3 of the band, `SCORE.mp3`, one practice MP3 per part, `SCORE - PART.mp3`, and one mix per group, `SCORE - GROUP.mp3`; with `--midi` the same as MIDI |
 | `xsatz distribute FOLDER` | Copies the files of a piece that exist already into the folders of the sections of the band |
 | `xsatz check FOLDER` | Checks every piece in a folder of pieces against the sections and lists the files there of no such piece, copies nothing |
+| `xsatz archive FOLDER ARCHIVE` | Moves the folder of a piece into the archive and deletes its copies in the sections |
 
 Options of `render`:
 
@@ -150,6 +152,7 @@ xsatz parts march.musicxml --distribute            # build and distribute in one
 xsatz audio march.musicxml --distribute --dry-run  # build, check and show, copy nothing
 xsatz distribute current/march                      # distribute files that exist already
 xsatz check current                                 # check every piece in current/
+xsatz archive current/march archive --dry-run       # check and show the archive
 ```
 
 `render`, `parts` and `audio` take `--distribute`. Without `--out` they build in a temporary
@@ -214,11 +217,11 @@ whole distribution with a list of all problems:
   `march-Toms.pdf` or `march/Video/clip.mp4`, or a part the piece no longer has, have to be
   renamed or removed once by hand. A variant made by hand may stay.
 
-X-Satz copies and never moves or deletes. A file with the same content stays untouched, a
-changed one is replaced under the same name, so a synced folder keeps its older versions.
-Every file is written under a temporary name and renamed in one step. Other files in the
-sections, variants made by hand, files of other pieces or of no piece at all, stay as they
-are.
+A distribution copies and never moves or deletes. A file with the same content stays
+untouched, a changed one is replaced under the same name, so a synced folder keeps its older
+versions. Every file is written under a temporary name and renamed in one step. Other files
+in the sections, variants made by hand, files of other pieces or of no piece at all, stay as
+they are.
 
 With `[audio.tags]` in `x-satz.conf` every MP3 gets the tags of the band on its way into a
 section, whether X-Satz made it or a person:
@@ -245,8 +248,34 @@ the PDFs, MP3s, MIDIs and videos in the sections that belong to none of these pi
 by the piece their name or folder gives, with a checked piece written alike, which is most
 likely the same piece misspelt. These are left over from pieces that are no longer played,
 written in another way or extra material. They are only listed, putting them right is a
-matter for a person. The reasons are recorded in
-[ADR 0011](docs/adr/0011-distribute-the-files-to-the-sections.md).
+matter for a person.
+
+`xsatz archive` is the counterpart of `xsatz distribute`. It takes the folder of a piece
+among the current pieces and the folder of the archive. The folder of the piece holds
+everything of the piece, so it alone goes into the archive, under its own name. The copies
+of the piece in the sections are deleted, so that the archive holds every file once:
+
+```
+xsatz archive current/march archive --dry-run  # check and show what would happen
+xsatz archive current/march archive            # delete the copies, move current/march
+```
+
+A copy is deleted only when a distribution of the piece would leave it untouched, an MP3
+with the tags of the band compared as it would be written. Before anything changes, X-Satz
+checks everything, and a single problem stops the whole archive:
+
+- the piece has no problems that `xsatz check` would show,
+- every file of the piece in a section is such a current copy. A copy that differs, a
+  variant made by hand, a file of the piece that has no source in the folder of the piece,
+  or any other file in the folder of the piece in a section with `flat = false` has to be
+  put right by hand first, by distributing the piece again, moving the file into the folder
+  of the piece or removing it,
+- the archive exists and has no folder of that name yet.
+
+First the copies are deleted, then the folders of the piece in the sections with
+`flat = false`, which are empty by then, and last the folder of the piece is moved. A run
+that stops halfway, because a file is locked, for example, can simply be repeated. The
+reasons are recorded in [ADR 0011](docs/adr/0011-distribute-the-files-to-the-sections.md).
 
 ## Configuration
 

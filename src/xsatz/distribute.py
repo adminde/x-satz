@@ -522,8 +522,8 @@ def check(folder: str | Path, settings: DistributeSettings) -> Check:
         if not section.folder.is_dir():
             continue
         inner = {settings.pdf_path, settings.audio_path, settings.video_path}
-        for file in _files_below(section.folder):
-            if any(_of_piece(file, section.folder, name) for name in names):
+        for file in files_below(section.folder):
+            if any(of_piece(file, section.folder, name) for name in names):
                 continue
             between = file.relative_to(section.folder).parts[:-1]
             if between and between[0] not in inner:
@@ -546,7 +546,7 @@ def _folders_in(folder: Path) -> list[Path]:
     return sorted(path for path in folder.iterdir() if path.is_dir() and path.name[0] != ".")
 
 
-def _files_below(folder: Path) -> list[Path]:
+def files_below(folder: Path) -> list[Path]:
     """The PDFs, MP3s, MIDIs and videos in ``folder`` and below, hidden ones left out."""
     found = []
     for top, folders, files in os.walk(folder):
@@ -641,8 +641,8 @@ def _misnamed(
             for suffix in SUFFIXES[kind]:
                 names.add(target_name(settings, piece, kind, name, suffix))
     problems = []
-    for file in _files_below(section.folder):
-        if not _of_piece(file, section.folder, piece):
+    for file in files_below(section.folder):
+        if not of_piece(file, section.folder, piece):
             continue
         names = expected.get(file.parent, set())
         if file.name in names or f"{_variant_base(file.stem)}{file.suffix}" in names:
@@ -662,7 +662,7 @@ def _variant_base(stem: str) -> str | None:
     return match["base"]
 
 
-def _of_piece(file: Path, section_folder: Path, piece: str) -> bool:
+def of_piece(file: Path, section_folder: Path, piece: str) -> bool:
     """Whether ``file`` or a folder between the section and it is named after the piece."""
     between = file.relative_to(section_folder).parts
     return any(_belongs(name, piece) for name in between)

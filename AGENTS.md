@@ -142,7 +142,8 @@ files of the band in Nextcloud and its settings in its own configuration. So:
 
 ```
 src/xsatz/
-  cli.py        # argparse subcommands: doctor, info, render, parts, audio, distribute, check
+  cli.py        # argparse subcommands: doctor, info, render, parts, audio, distribute, check,
+                #   archive
   musescore.py  # find MuseScore (env MSCORE) and run it headless
   xmlinfo.py    # MusicXML analysis (.musicxml/.xml/.mxl)
   config.py     # settings from x-satz.conf or from a dict of the same tables (ADR 0003, 0005)
@@ -156,6 +157,7 @@ src/xsatz/
   soundfont.py  # shaped copies of SF2 SoundFonts: later sample starts, shorter fade-ins
   groups.py     # groups of parts that get a score and a mix of their own (ADR 0012)
   distribute.py # copies of the files of a piece in the folders of the sections (ADR 0011)
+  archive.py    # piece folder into the archive, its copies in the sections deleted (ADR 0011)
   tags.py       # tags of the MP3s that are distributed, with mutagen (ADR 0011)
   styles/       # score.mss and part.mss, the styles shipped with the package
 tests/          # pytest, fixtures: entchen.musicxml (public domain), dorico_like.musicxml (self-made)
@@ -189,6 +191,7 @@ xsatz audio PIECE.musicxml --out OUT/audio         # MP3 of the band and per par
 xsatz parts PIECE.musicxml --distribute --dry-run  # check the sections of x-satz.conf
 xsatz distribute CURRENT/PIECE --dry-run           # the same for files that exist already
 xsatz check CURRENT                                # every piece of a folder, copies nothing
+xsatz archive CURRENT/PIECE ARCHIVE --dry-run      # piece into the archive, copies deleted
 ```
 
 The scores are originals. The logo reaches X-Satz only through `--logo` or `[theme] logo_path` in
