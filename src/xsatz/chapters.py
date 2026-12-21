@@ -1,9 +1,12 @@
-"""Chapter marks in the MP3s at the titled rehearsal marks of a piece (ADR 0010).
+"""The times of the bars and the rehearsal marks of a piece in its MP3s (ADR 0010).
 
-A medley names every song it holds with a section title at a rehearsal mark. Podcast players
-show chapter marks of an MP3 as a list to jump to, so the musicians find a song without
-searching. The marks are ID3 chapter frames (CHAP) with a table of contents (CTOC), written
-by ``xsatz audio`` and kept when the MP3 is tagged on its way to a section.
+A musician practises from a bar on, and a player that knows when every bar starts can jump
+there. The rehearsal marks become ID3 chapter frames (CHAP) with a table of contents (CTOC),
+which podcast players list to jump to and a player can show on its time line. A medley names
+its songs with a section title at a rehearsal mark, which the chapter carries as well. The
+times of all bars go into a text frame of their own (TXXX), because many players list every
+chapter frame of an MP3 and a hundred bars would bury the rehearsal marks. ``xsatz audio``
+writes both, and they are kept when the MP3 is tagged on its way to a section.
 
 MuseScore's command line gives no times of bars, so they are computed: the length of every
 bar from the sounding copy of the MusicXML, the seconds from the tempo map of the MIDI that
@@ -12,13 +15,14 @@ MuseScore exports from the same score, which holds the tempo changes as MuseScor
 
 from __future__ import annotations
 
+import json
 import struct
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from fractions import Fraction
 from io import BytesIO
 
-from mutagen.id3 import CHAP, CTOC, ID3, TIT2, CTOCFlags, ID3NoHeaderError
+from mutagen.id3 import CHAP, CTOC, ID3, TIT2, TXXX, CTOCFlags, ID3NoHeaderError
 
 from xsatz.xmlinfo import bar_lengths
 
@@ -26,23 +30,42 @@ from xsatz.xmlinfo import bar_lengths
 DEFAULT_TEMPO = 500_000
 # The element id of the table of contents. Players find it by its flag, not by its name.
 TOC_ID = "toc"
+# The description of the text frame that holds the times of the bars.
+BARS_FRAME = "X-Satz bars"
 
 
 @dataclass(frozen=True)
 class Chapter:
+    """A rehearsal mark, named after its mark and the section title beside it, if any."""
+
     title: str
     start_ms: int
     end_ms: int
 
 
-def titled_marks(root: ET.Element) -> list[tuple[int, str]]:
-    """The index of every bar with a rehearsal mark and a section title, and the title.
+@dataclass(frozen=True)
+class Bar:
+    """A bar, by the number the score gives it."""
 
-    ``root`` is the MusicXML as Dorico exports it, before ``xsatz.prepare`` splits its
-    directions. Dorico writes a section title in the same direction as its rehearsal mark,
-    so only the words of that direction make the title. Other texts in the bar, such as a
-    tempo text or "Solo", do not. A rehearsal mark without words is a mark to count bars by,
-    not a section.
+    number: str
+    start_ms: int
+    end_ms: int
+
+
+@dataclass(frozen=True)
+class Timing:
+    bars: list[Bar]
+    chapters: list[Chapter]
+
+
+def rehearsal_marks(root: ET.Element) -> list[tuple[int, str]]:
+    """The index of every bar with a rehearsal mark, and the name of its chapter.
+
+    The name is the mark, followed by the section title if one stands beside it, as in
+    "30 – Finale". ``root`` is the MusicXML as Dorico exports it, before ``xsatz.prepare``
+    splits its directions. Dorico writes a section title in the same direction as its
+    rehearsal mark, so only the words of that direction make the title. Other texts in the
+    bar, such as a tempo text or "Solo", do not.
     """
     marks: dict[int, str] = {}
     for part in root.findall("part"):
@@ -50,17 +73,24 @@ def titled_marks(root: ET.Element) -> list[tuple[int, str]]:
             if index in marks:
                 continue
             for direction in measure.findall("direction"):
-                if direction.find("direction-type/rehearsal") is None:
+                rehearsal = direction.find("direction-type/rehearsal")
+                if rehearsal is None:
                     continue
+                label = (rehearsal.text or "").strip() or measure.get("number", "")
                 words = [
                     w.text.strip()
                     for w in direction.findall("direction-type/words")
                     if w.text and w.text.strip()
                 ]
-                if words:
-                    marks[index] = " ".join(words)
-                    break
+                marks[index] = " – ".join([label, " ".join(words)] if words else [label])
+                break
     return sorted(marks.items())
+
+
+def bar_numbers(root: ET.Element) -> list[str]:
+    """The number the score gives every bar, as the first part writes it."""
+    first = root.find("part")
+    return [m.get("number", "") for m in first.findall("measure")] if first is not None else []
 
 
 def repeats(root: ET.Element) -> bool:
@@ -159,66 +189,95 @@ def milliseconds(quarters: Fraction, division: int, changes: list[tuple[int, int
     return round(micros / 1000)
 
 
-def chapters(marks: list[tuple[int, str]], root: ET.Element, midi: bytes) -> list[Chapter]:
-    """The chapters at ``marks`` in ``root``, a sounding copy, as MuseScore plays it in ``midi``.
+def timing(source: ET.Element, root: ET.Element, count_in_bars: int, midi: bytes) -> Timing | None:
+    """When every bar of ``source`` and every rehearsal mark starts, as ``midi`` plays ``root``.
 
-    ``marks`` are bar indices of ``root`` with their titles. A chapter starts at every mark
-    and ends at the next one or at the end of the music. The first chapter starts at the
-    beginning, so that it holds the count-in and any bars before its mark. Music that
-    repeats or jumps gets no chapters. Raises ValueError for a MIDI file without quarters.
+    ``root`` is the sounding copy of ``source`` with ``count_in_bars`` bars of count-in in
+    front, and ``midi`` the MIDI MuseScore exports from it. The count-in belongs to no bar.
+    A chapter starts at the bar of its mark. A mark on the first bar starts at the
+    beginning, so that its chapter holds the count-in. Music that repeats or jumps gets
+    None, because a bar then plays at two times. Raises ValueError for a MIDI file without
+    quarters.
     """
-    if not marks or repeats(root):
-        return []
-    starts = bar_starts(root)
+    if repeats(root):
+        return None
     division, changes = tempo_map(midi)
-    times = [milliseconds(starts[index], division, changes) for index, _ in marks]
-    times[0] = 0
-    times.append(milliseconds(starts[-1], division, changes))
-    return [
-        Chapter(title, times[number], times[number + 1]) for number, (_, title) in enumerate(marks)
+    times = [milliseconds(start, division, changes) for start in bar_starts(root)]
+    numbers = bar_numbers(source)[: len(times) - 1 - count_in_bars]
+    bars = [
+        Bar(number, times[count_in_bars + index], times[count_in_bars + index + 1])
+        for index, number in enumerate(numbers)
     ]
+    marks = [(index, name) for index, name in rehearsal_marks(source) if index < len(bars)]
+    starts = [bars[index].start_ms for index, _ in marks]
+    if marks and marks[0][0] == 0:
+        starts[0] = 0
+    starts.append(times[-1])
+    chapters = [Chapter(name, starts[n], starts[n + 1]) for n, (_, name) in enumerate(marks)]
+    return Timing(bars, chapters)
 
 
-def with_chapters(data: bytes, marks: list[Chapter]) -> bytes:
-    """The bytes of the MP3 ``data`` with ``marks`` as its chapters, other tags kept.
+def with_timing(data: bytes, found: Timing) -> bytes:
+    """The bytes of the MP3 ``data`` with the times of ``found``, other tags kept.
 
-    Earlier chapters go. Without marks the MP3 comes back unchanged.
+    The rehearsal marks become chapters, the bars a text frame of their own. Earlier ones go.
     """
-    if not marks:
-        return data
     try:
         tags = ID3(BytesIO(data))
     except ID3NoHeaderError:
         tags = ID3()
     tags.delall("CHAP")
     tags.delall("CTOC")
-    ids = [f"chp{number}" for number in range(len(marks))]
-    tags.add(
-        CTOC(
-            element_id=TOC_ID,
-            flags=CTOCFlags.TOP_LEVEL | CTOCFlags.ORDERED,
-            child_element_ids=ids,
-            sub_frames=[],
+    tags.delall(f"TXXX:{BARS_FRAME}")
+    ids = [f"chp{number}" for number in range(len(found.chapters))]
+    if ids:
+        tags.add(
+            CTOC(
+                element_id=TOC_ID,
+                flags=CTOCFlags.TOP_LEVEL | CTOCFlags.ORDERED,
+                child_element_ids=ids,
+                sub_frames=[],
+            )
         )
-    )
-    for element_id, mark in zip(ids, marks, strict=True):
+    for element_id, chapter in zip(ids, found.chapters, strict=True):
         tags.add(
             CHAP(
                 element_id=element_id,
-                start_time=mark.start_ms,
-                end_time=mark.end_ms,
-                sub_frames=[TIT2(encoding=1, text=mark.title)],
+                start_time=chapter.start_ms,
+                end_time=chapter.end_ms,
+                sub_frames=[TIT2(encoding=1, text=chapter.title)],
             )
         )
+    if found.bars:
+        bars = [[bar.number, bar.start_ms, bar.end_ms] for bar in found.bars]
+        text = json.dumps(bars, separators=(",", ":"))
+        tags.add(TXXX(encoding=0, desc=BARS_FRAME, text=text))
     out = BytesIO(data)
     tags.save(out, v1=0, v2_version=3)
     return out.getvalue()
 
 
-def chapter_frames(data: bytes) -> list:
-    """The chapter frames and the table of contents of the MP3 ``data``, empty without."""
+def read_timing(data: bytes) -> Timing | None:
+    """The times that ``xsatz audio`` wrote into the MP3 ``data``, None if there are none."""
+    try:
+        tags = ID3(BytesIO(data))
+    except ID3NoHeaderError:
+        return None
+    frames = tags.getall(f"TXXX:{BARS_FRAME}")
+    bars = (
+        [Bar(str(n), int(s), int(e)) for n, s, e in json.loads(frames[0].text[0])] if frames else []
+    )
+    chapters = [
+        Chapter(str(chap.sub_frames.get("TIT2", "")), chap.start_time, chap.end_time)
+        for chap in sorted(tags.getall("CHAP"), key=lambda chap: chap.start_time)
+    ]
+    return Timing(bars, chapters) if bars or chapters else None
+
+
+def timing_frames(data: bytes) -> list:
+    """The frames of the MP3 ``data`` that hold the times of its bars and rehearsal marks."""
     try:
         tags = ID3(BytesIO(data))
     except ID3NoHeaderError:
         return []
-    return [*tags.getall("CTOC"), *tags.getall("CHAP")]
+    return [*tags.getall("CTOC"), *tags.getall("CHAP"), *tags.getall(f"TXXX:{BARS_FRAME}")]

@@ -184,16 +184,22 @@ stages:
    the count-in are scaled to sound the configured decibels softer in a General MIDI player,
    by the factor 10^(−dB/40). The director needs the MP3s, the MIDIs are for players who
    practise with a MIDI player.
-5. **Chapters** (`xsatz.chapters`): every rehearsal mark with a section title starts a
-   chapter of the MP3s, named after the title, and the first chapter starts at the
-   beginning so that it holds the count-in. A medley names its songs that way, and podcast
-   players list the chapters to jump to. A rehearsal mark without a title only numbers
-   bars and starts no chapter. MuseScore's command line gives no times of bars, so the
-   length of every bar comes from the sounding copy and the seconds from the tempo map of
-   the MIDI that MuseScore exports from the same file, which holds its tempo changes as it
-   plays them. Music that repeats or jumps gets no chapters, because a bar then plays at two
-   times. The chapters are ID3 frames `CHAP` with a table of contents `CTOC`, written into
-   every MP3 of the piece, and tagging a copy for a section keeps them
+5. **Times of bars and rehearsal marks** (`xsatz.chapters`): every MP3 of the piece
+   carries the time at which every bar starts, so that a player can start from a bar the
+   musician enters, and every rehearsal mark becomes a chapter that a player can show on its
+   time line. A chapter is named after its mark, followed by the section title beside it, as
+   in "30 – Finale", so that the songs of a medley can be found as well. A chapter starts
+   at the bar of its mark. A mark on the first bar starts at the beginning so that its
+   chapter holds the count-in, which belongs to no bar.
+   MuseScore's command line gives no times of bars, so the length of every bar comes from
+   the sounding copy and the seconds from the tempo map of the MIDI that MuseScore exports
+   from the same file, which holds its tempo changes as it plays them. Music that repeats or
+   jumps gets no times, because a bar then plays at two times. The rehearsal marks are ID3
+   frames `CHAP` with a table of contents `CTOC`. The bars are a list in a text frame
+   `TXXX` of their own, because many players, among them those built on ffmpeg, list every
+   chapter frame and ignore the table of contents, and a hundred bars would bury the
+   rehearsal marks. `xsatz.chapters.read_timing` reads both back for the player of the
+   band. Tagging a copy for a section keeps them
    ([ADR 0011](0011-distribute-the-files-to-the-sections.md)).
 
 The settings come from the section `[audio]` of `x-satz.conf`
@@ -233,9 +239,10 @@ can also mute or solo tracks, but the three percussion tracks share one channel.
 need one run for the import, one for the WAV that measures the peak and one run per
 file, about 12 seconds each for the reference piece.
 
-A piece with a titled rehearsal mark costs one MuseScore run more for the MIDI that times
-the chapters, unless `--midi` exports it anyway. Players that ignore ID3 chapters, as many
-plain music players do, show the MP3 as before.
+A piece without repeats costs one MuseScore run more for the MIDI that times its bars,
+unless `--midi` exports it anyway. Players that ignore ID3 chapters, as many plain music
+players do, show the MP3 as before. Starting from a bar needs a player that reads the times,
+such as the one of X-Stücke.
 
 X-Satz ships no SoundFont. MS Basic comes with MuseScore. Local SoundFonts may lie in
 the git-ignored `libs/sounds/`, an exception to
@@ -261,3 +268,6 @@ instrument. Tests cover the sounding copy
 
 - 2026-12-21: The MP3s get chapters at the rehearsal marks with a section title, so that the
   songs of a medley can be found in a player. Approved by the maintainer.
+- 2026-12-21: Every rehearsal mark becomes a chapter, with its section title if it has one,
+  and the MP3s carry the times of all bars, so that a player can start from any bar and show
+  the rehearsal marks on its time line. Approved by the maintainer.
