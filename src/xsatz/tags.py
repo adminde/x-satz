@@ -42,6 +42,8 @@ from mutagen.id3 import (
 )
 from PIL import Image
 
+from xsatz.chapters import chapter_frames
+
 # Side of a cover drawn from an SVG, in pixels, and the share of it the drawing fills.
 # Players show covers small and square, and a larger picture only makes every MP3 heavier.
 COVER_SIZE = 600
@@ -168,9 +170,10 @@ def tagged(data: bytes, track: Track, settings: TagSettings, cover: Cover | None
     """The bytes of the MP3 ``data`` with its tags replaced by those of ``track``.
 
     The whole band gets the album of the settings, a part or group "<album> – <part>". All
-    earlier tags go, the ID3v1 tag at the end as well, so that no player shows an old title.
-    No track numbers and no year. The tags are written as ID3v2.3, which every player reads,
-    together with the fingerprint of ``data``, ``track``, ``settings`` and ``cover``.
+    earlier tags go, the ID3v1 tag at the end as well, so that no player shows an old title,
+    except the chapters that ``xsatz audio`` wrote, which belong to the music. No track
+    numbers and no year. The tags are written as ID3v2.3, which every player reads, together
+    with the fingerprint of ``data``, ``track``, ``settings`` and ``cover``.
     """
     stamp = fingerprint(content_key(data), track, settings, cover)
     out = BytesIO(data)
@@ -179,6 +182,8 @@ def tagged(data: bytes, track: Track, settings: TagSettings, cover: Cover | None
         album = f"{album} – {track.part}" if album else track.part
     subtitle = f"{track.part} ({track.variant})" if track.part and track.variant else track.part
     tags = ID3()
+    for frame in chapter_frames(data):
+        tags.add(frame)
     for frame, value in (
         (TIT2, f"{track.title} ({track.variant})" if track.variant else track.title),
         (TALB, album),

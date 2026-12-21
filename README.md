@@ -100,7 +100,7 @@ This writes one PDF per instrument, such as `march - Trumpet 1.pdf`, next to `ma
 | `xsatz info SCORE.musicxml` | Shows page layout, fonts, credits, parts, breaks and playing aids of a MusicXML file |
 | `xsatz render SCORE.musicxml` | Renders the full score as PDF |
 | `xsatz parts SCORE.musicxml` | Renders one PDF per part, `SCORE - PART.pdf`, and one per group, `SCORE - GROUP.pdf` |
-| `xsatz audio SCORE.musicxml` | Writes an MP3 of the band, `SCORE.mp3`, one practice MP3 per part, `SCORE - PART.mp3`, and one mix per group, `SCORE - GROUP.mp3`; with `--midi` the same as MIDI |
+| `xsatz audio SCORE.musicxml` | Writes an MP3 of the band, `SCORE.mp3`, one practice MP3 per part, `SCORE - PART.mp3`, and one mix per group, `SCORE - GROUP.mp3`, each with a chapter at every rehearsal mark that carries a section title; with `--midi` the same as MIDI |
 | `xsatz distribute FOLDER` | Copies the files of a piece that exist already into the folders of the sections of the band |
 | `xsatz check FOLDER` | Checks every piece in a folder of pieces against the sections and lists the files there of no such piece, copies nothing |
 | `xsatz archive FOLDER ARCHIVE` | Moves the folder of a piece into the archive and deletes its copies in the sections |

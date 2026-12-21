@@ -1,6 +1,7 @@
 # 0010. Practice files play the score as written unless the band configures them
 
 Date: 2026-11-08
+Amended: 2026-12-21
 
 ## Status
 
@@ -183,6 +184,17 @@ stages:
    the count-in are scaled to sound the configured decibels softer in a General MIDI player,
    by the factor 10^(−dB/40). The director needs the MP3s, the MIDIs are for players who
    practise with a MIDI player.
+5. **Chapters** (`xsatz.chapters`): every rehearsal mark with a section title starts a
+   chapter of the MP3s, named after the title, and the first chapter starts at the
+   beginning so that it holds the count-in. A medley names its songs that way, and podcast
+   players list the chapters to jump to. A rehearsal mark without a title only numbers
+   bars and starts no chapter. MuseScore's command line gives no times of bars, so the
+   length of every bar comes from the sounding copy and the seconds from the tempo map of
+   the MIDI that MuseScore exports from the same file, which holds its tempo changes as it
+   plays them. Music that repeats or jumps gets no chapters, because a bar then plays at two
+   times. The chapters are ID3 frames `CHAP` with a table of contents `CTOC`, written into
+   every MP3 of the piece, and tagging a copy for a section keeps them
+   ([ADR 0011](0011-distribute-the-files-to-the-sections.md)).
 
 The settings come from the section `[audio]` of `x-satz.conf`
 ([ADR 0003](0003-public-repository-without-protected-or-personal-data.md)) and reach the
@@ -221,6 +233,10 @@ can also mute or solo tracks, but the three percussion tracks share one channel.
 need one run for the import, one for the WAV that measures the peak and one run per
 file, about 12 seconds each for the reference piece.
 
+A piece with a titled rehearsal mark costs one MuseScore run more for the MIDI that times
+the chapters, unless `--midi` exports it anyway. Players that ignore ID3 chapters, as many
+plain music players do, show the MP3 as before.
+
 X-Satz ships no SoundFont. MS Basic comes with MuseScore. Local SoundFonts may lie in
 the git-ignored `libs/sounds/`, an exception to
 [ADR 0004](0004-third-party-assets-in-libs.md), listed in `libs/README.md`. A SoundFont named in the settings
@@ -240,3 +256,8 @@ instrument. Tests cover the sounding copy
 (`tests/test_sounds.py`), the settings (`tests/test_config.py`), the mixer edit
 (`tests/test_mscz.py`) and the practice files with a stand-in for MuseScore
 (`tests/test_audio.py`).
+
+## Amendments
+
+- 2026-12-21: The MP3s get chapters at the rehearsal marks with a section title, so that the
+  songs of a medley can be found in a player. Approved by the maintainer.
