@@ -1,4 +1,5 @@
 import array
+import copy
 import json
 import math
 import struct
@@ -150,6 +151,88 @@ def test_every_mp3_gets_the_chapters_of_the_titled_rehearsal_marks(tmp_path, fak
     for mp3 in [res.full, *(p.mp3 for p in res.practice)]:
         (chapter,) = ID3(mp3).getall("CHAP")
         assert str(chapter.sub_frames["TIT2"]) == "Intro"
+
+
+def _with_second_bar(target: Path) -> Path:
+    """The fixture with a second bar in every part, which carries the mark "Song" in the first."""
+    root = ET.parse(DORICO_LIKE).getroot()
+    for number, part in enumerate(root.findall("part")):
+        bar = copy.deepcopy(part.find("measure"))
+        bar.set("number", "2")
+        for extra in bar.findall("attributes") + bar.findall("direction"):
+            bar.remove(extra)
+        if number == 0:
+            bar.insert(
+                0,
+                ET.fromstring(
+                    "<direction><direction-type><words>Song</words></direction-type>"
+                    "<direction-type><rehearsal>2</rehearsal></direction-type></direction>"
+                ),
+            )
+        part.append(bar)
+    target.write_bytes(ET.tostring(root, encoding="utf-8"))
+    return target
+
+
+def _without_titles(target: Path) -> Path:
+    root = ET.parse(DORICO_LIKE).getroot()
+    for direction in root.iter("direction"):
+        for direction_type in direction.findall("direction-type"):
+            if direction_type.find("words") is not None:
+                direction.remove(direction_type)
+    target.write_bytes(ET.tostring(root, encoding="utf-8"))
+    return target
+
+
+def _exports(monkeypatch) -> list[str]:
+    """The names of the files that the fake MuseScore is asked to write, in order."""
+    targets: list[str] = []
+    run = musescore.run
+
+    def counted(args: list[str], timeout: int = 300) -> subprocess.CompletedProcess[str]:
+        targets.append(Path(args[args.index("-o") + 1]).name)
+        return run(args, timeout)
+
+    monkeypatch.setattr(musescore, "run", counted)
+    return targets
+
+
+def test_the_chapters_start_after_the_count_in_bars(tmp_path, fake_musescore):
+    source = _with_second_bar(tmp_path / "piece.musicxml")
+    groups = [Group("Low", ["Trombone", "Timp*"])]
+
+    res = render_audio(source, tmp_path / "out", AudioSettings(count_in=CountIn()), groups=groups)
+
+    # The fake MIDI has no tempo, so a quarter lasts 500 ms. "Song" starts after the two bars
+    # of the count-in and the first bar, 12 quarters, and the music ends 4 quarters later.
+    assert res.sounds.count_in_bars == 2
+    assert [(c.title, c.start_ms, c.end_ms) for c in res.chapters] == [
+        ("Intro", 0, 6000),
+        ("Song", 6000, 8000),
+    ]
+    assert [g.name for g in res.groups] == ["Low"]
+    for mp3 in [res.full, *(p.mp3 for p in res.practice + res.groups)]:
+        assert len(ID3(mp3).getall("CHAP")) == 2
+
+
+@pytest.mark.parametrize(
+    ("titled", "midi", "timing_runs"), [(False, False, 0), (True, False, 1), (True, True, 0)]
+)
+def test_the_chapters_cost_one_midi_export_only_when_needed(
+    tmp_path, fake_musescore, monkeypatch, titled, midi, timing_runs
+):
+    if titled:
+        source = _with_second_bar(tmp_path / "piece.musicxml")
+    else:
+        source = _without_titles(tmp_path / "piece.musicxml")
+    exports = _exports(monkeypatch)
+
+    res = render_audio(source, tmp_path / "out", midi=midi)
+
+    # A piece without a titled mark starts no MuseScore run for chapters. With the MIDI of the
+    # band (midi=True) the chapters are timed by it, so no MIDI is exported for them alone.
+    assert exports.count("timing.mid") == timing_runs
+    assert bool(res.chapters) == titled
 
 
 def test_render_audio_plays_the_score_as_written_by_default(tmp_path, fake_musescore):
