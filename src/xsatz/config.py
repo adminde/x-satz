@@ -10,7 +10,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from xsatz.distribute import KINDS, DistributeSettings, Group, Missing, Section
+from xsatz.distribute import KINDS, DistributeSettings, Missing, Section
+from xsatz.groups import Group
 from xsatz.parts import UNSAFE
 from xsatz.sounds import STICKS, AudioSettings, CountIn, PartSound, Sound
 from xsatz.tags import TagSettings
@@ -51,6 +52,8 @@ class Settings:
     mscz: bool = False
     # Whether audio writes every file as MIDI as well.
     midi: bool = False
+    # Groups of parts that get a score and a mix of their own and are distributed as such.
+    groups: list[Group] = field(default_factory=list)
     distribute: DistributeSettings = field(default_factory=DistributeSettings)
 
 
@@ -105,6 +108,7 @@ def read_settings(path: str | Path) -> Settings:
         audio=audio,
         mscz=output.get("mscz", False),
         midi=output.get("midi", False),
+        groups=groups,
         distribute=distribute,
     )
 

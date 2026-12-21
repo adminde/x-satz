@@ -20,15 +20,18 @@ MusicXML export and produces these files on its own, with free software only.
 - **Engraves the parts:** one PDF per instrument, every part at the same readable staff
   size and the same distance between the systems. Only when a third page would hold just one
   or two systems does X-Satz move the systems a little closer, and it never shrinks the notes.
+- **Engraves group scores:** the parts of a group, the brass or the rhythm for example, set
+  together on the landscape page of the full score at the staff size of the parts.
 - **Keeps the playing aids:** valve combinations, slide positions and timpani sticking that
   Dorico writes as lyrics under the notes, with their extender lines.
 - **Handles percussion kits** with several instruments, voices and noteheads per staff.
 - **Writes practice files:** an MP3 of the whole band and one practice MP3 per part in which
-  the other parts play softer, on request also as MIDI, with General MIDI drum sounds.
+  the other parts play softer, one mix per group in which the parts outside the group play
+  softer, on request also as MIDI, with General MIDI drum sounds.
   Transpositions, a count-in and the sounds of the MP3s are settings, for a band whose
   brass read in C and play in B flat, for example.
 - **Distributes the files to the sections of the band:** every section's folder gets its
-  parts, practice files, videos and the band, checked for complete and consistent names
+  parts, practice files, group files, videos and the band, checked for complete and consistent names
   first, the MP3s with the tags of the band. `xsatz check` lists what does not fit yet.
 - **Designs the title block and running header** with your band's logo and accent colour,
   passed in as configuration, never stored in the repository.
@@ -95,8 +98,8 @@ This writes one PDF per instrument, such as `march - Trumpet 1.pdf`, next to `ma
 | `xsatz doctor` | Checks the setup and the MuseScore version |
 | `xsatz info SCORE.musicxml` | Shows page layout, fonts, credits, parts, breaks and playing aids of a MusicXML file |
 | `xsatz render SCORE.musicxml` | Renders the full score as PDF |
-| `xsatz parts SCORE.musicxml` | Renders one PDF per part, `SCORE - PART.pdf` |
-| `xsatz audio SCORE.musicxml` | Writes an MP3 of the band, `SCORE.mp3`, and one practice MP3 per part, `SCORE - PART.mp3`; with `--midi` the same as MIDI |
+| `xsatz parts SCORE.musicxml` | Renders one PDF per part, `SCORE - PART.pdf`, and one per group, `SCORE - GROUP.pdf` |
+| `xsatz audio SCORE.musicxml` | Writes an MP3 of the band, `SCORE.mp3`, one practice MP3 per part, `SCORE - PART.mp3`, and one mix per group, `SCORE - GROUP.mp3`; with `--midi` the same as MIDI |
 | `xsatz distribute FOLDER` | Copies the files of a piece that exist already into the folders of the sections of the band |
 | `xsatz check FOLDER` | Checks every piece in a folder of pieces against the sections and lists the files there of no such piece, copies nothing |
 
@@ -118,6 +121,22 @@ a staff space of 1.75 mm and 12 staff spaces between its systems. When a third p
 hold only one or two systems, X-Satz tries 10 and then 8 staff spaces. A part that still needs more
 than two pages is kept, and X-Satz prints a warning. The reasons are recorded in
 [ADR 0009](docs/adr/0009-layout-of-the-full-score-and-the-parts.md).
+
+### Groups
+
+A group is a set of parts that is set and played together, configured in `[groups."NAME"]`
+of `x-satz.conf` (see [Configuration](#configuration)). `parts` writes the score of every
+group, `SCORE - GROUP.pdf`, and `audio` its mix, `SCORE - GROUP.mp3`, with `--midi` also
+`SCORE - GROUP.mid`. A group gets files in a piece only when it holds at least two of its
+parts and not all of them, because the files of a single part are its part and practice
+file, and those of all parts the full score and the band.
+
+A group score is the full score with the other parts hidden, on A4 landscape like the full
+score, at the staff size of the parts, 1.75 mm, with its systems laid out anew and as many
+pages as it needs. Rehearsal marks, tempi and section titles stand above its top staff even
+when the top part of the full score is not in the group. In a group mix the parts outside the
+group play as much softer as in a practice MP3, and the count-in plays as loud as the music.
+The reasons are recorded in [ADR 0012](docs/adr/0012-group-scores-and-group-mixes.md).
 
 ## Distributing to the sections
 
@@ -143,8 +162,8 @@ are not read. The files are recognised by their names: `march.pdf` is the full s
 of that group. The piece is the name that most file names start with, in a tie the name of
 the folder, and `--piece` names it when that is not clear. Files that are no PDF, MP3, M4A,
 MIDI, MP4 or MOV are ignored. An M4A, as phones record it, is distributed as it is, without
-tags. X-Satz writes no group scores or group mixes itself yet. Files of
-groups that exist are distributed.
+tags. Group scores and group mixes that `parts` and `audio` build are distributed like the
+other files, and those made by hand are distributed as well.
 
 A second file of the same part, group or band is a variant: the same name with a label in
 brackets before the suffix, such as `march - Trombone 1 (Bass).pdf` or
@@ -253,7 +272,7 @@ color = "#D6001C"
 | `[distribute] score_name`, `band_name` | | Words after the piece in the names of the full score and the band, such as `march - Score.pdf`. Without them the files are called `march.pdf` and `march.mp3`. |
 | `[distribute.sections."NAME"]` | | A section: `path` below the root (default: its name), `parts` as patterns on the part names, `files` from `part`, `practice`, `band`, `score`, `group-score`, `group-audio` and `video` (default: all but the scores), `groups` as patterns on the group names (default: the groups that hold one of its parts), `flat = false` for a folder per piece inside the section, `<section>/<piece>/<pdf_path>/…` (default: `true`, no such folder) |
 | `[distribute.missing."PART"]` | | When a piece lacks `PART`: section name = the part, as a pattern, that the section reads instead |
-| `[groups."NAME"]` | | Parts that belong together, `parts` as patterns on the part names. Their group score and group mix are called `PIECE - NAME.pdf` and `.mp3`. |
+| `[groups."NAME"]` | | Parts that belong together, `parts` as patterns on the part names. `parts` and `audio` build their group score and group mix, `PIECE - NAME.pdf` and `.mp3`, in every piece in which the group holds at least two parts and not all of them, and the distribution gives them to the sections. |
 | `[audio.tags] album`, `artist`, `album_artist`, `genre` | | Tags of every MP3 that is distributed. Without `[audio.tags]` the MP3s keep the tags they have. |
 | `[audio.tags] cover_path` | | Cover of the MP3s, PNG, JPEG or SVG, relative to the folder of `x-satz.conf`. Without it the logo of `[theme]` is the cover. |
 

@@ -167,8 +167,9 @@ The settings are not checked against the folders when they are read, only when a
 distributed. A part name that matches no pattern stops the distribution, a pattern that
 matches nothing is not reported.
 
-X-Satz writes no group scores or group mixes yet, so group files are only distributed when
-they exist. Taking a piece out of the sections and into an archive is not built. Both bind
+X-Satz writes group scores and group mixes since
+[ADR 0012](0012-group-scores-and-group-mixes.md), and group files made by hand are distributed
+as well. Taking a piece out of the sections and into an archive is not built. Both bind
 the names decided here, and an archive has to take the variants along with the files of
 X-Satz. Files of pieces that are no longer played stay in the sections until a person
 removes them, `xsatz check` lists them. A distribution with tags reads every MP3 and its

@@ -45,3 +45,4 @@ of the record whose decision they support.
 | [0009](0009-layout-of-the-full-score-and-the-parts.md) | Layout of the full score and the parts | Proposed |
 | [0010](0010-practice-files-play-the-score.md) | Practice files play the score as written unless the band configures them | Proposed |
 | [0011](0011-distribute-the-files-to-the-sections.md) | Distribute the files of a piece to the sections of the band | Proposed |
+| [0012](0012-group-scores-and-group-mixes.md) | Group scores and group mixes | Proposed |

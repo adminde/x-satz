@@ -10,19 +10,27 @@ import pymupdf
 import pytest
 
 from xsatz import musescore
+from xsatz.groups import Group
 from xsatz.parts import (
     FALLBACK_DISTANCES,
     MAX_PAGES,
     default_part_style,
     part_file_name,
     render_parts,
+    write_group_style,
 )
 from xsatz.render import default_style
 
 DORICO_LIKE = Path(__file__).parent / "fixtures" / "dorico_like.musicxml"
+# The imported score: three parts, a title frame and the page break of the Dorico export.
 SCORE = (
     '<?xml version="1.0" encoding="UTF-8"?><museScore version="4.70"><Score>'
-    '<Staff id="1"><Measure/></Staff></Score></museScore>'
+    + "".join(f'<Part id="{n}"><Staff id="{n}"/></Part>' for n in (1, 2, 3))
+    + '<Staff id="1"><VBox><height>10</height>'
+    "<Text><style>title</style><text>Example March</text></Text>"
+    "<Text><style>poet</style><text>Full Score</text></Text></VBox>"
+    "<Measure><LayoutBreak><subtype>page</subtype></LayoutBreak></Measure><Measure/></Staff>"
+    "</Score></museScore>"
 )
 PART = (
     '<?xml version="1.0" encoding="UTF-8"?><museScore version="4.70"><Score>'
@@ -50,6 +58,8 @@ PAGES = {
     "Drums": lambda distance: (2, 8) if distance <= 8 else (3, 2),
     "Toms": lambda distance: (3, 1),
     "Hi-Hat": lambda distance: (3, 5),
+    # A group score with one system on its last page.
+    "Percussion": lambda distance: (5, 1),
 }
 # Staff space of the part style in points.
 SPATIUM = 1.75 / 25.4 * 72
@@ -74,16 +84,15 @@ def fake_musescore(monkeypatch):
         calls.append(args)
         out = ""
         if "--score-parts" in args:
-            names = list(PAGES)
+            names = [name for name in PAGES if name != "Percussion"]
             blob = base64.b64encode(_part_file()).decode("ascii")
             out = "log line\n" + json.dumps({"parts": names, "partsBin": [blob] * len(names)})
         elif "-j" in args:
             for entry in json.loads(Path(args[args.index("-j") + 1]).read_text("utf-8")):
                 with zipfile.ZipFile(entry["in"]) as archive:
                     style = ET.fromstring(archive.read("score_style.mss"))
-                    title = ET.fromstring(archive.read("Part.mscx")).findtext(
-                        ".//Text[style='poet']/text"
-                    )
+                    mscx = next(n for n in archive.namelist() if n.endswith(".mscx"))
+                    title = ET.fromstring(archive.read(mscx)).findtext(".//Text[style='poet']/text")
                 distance = float(style.findtext("Style/minSystemDistance"))
                 pages, last = PAGES[title](distance)
                 doc = pymupdf.open()
@@ -92,7 +101,7 @@ def fake_musescore(monkeypatch):
                 _staves(doc[-1], last)
                 # Without a system break the section title of the drums runs off the paper.
                 with zipfile.ZipFile(entry["in"]) as archive:
-                    broken = b"LayoutBreak" in archive.read("Part.mscx")
+                    broken = b"LayoutBreak" in archive.read(mscx)
                 if title == "Drums" and not broken:
                     doc[0].insert_text((560, 100), "Section", fontsize=10)
                 doc.save(entry["out"])
@@ -129,7 +138,7 @@ def test_systems_move_closer_only_to_save_a_page_with_one_or_two_systems(tmp_pat
     assert res.ok
     assert DORICO_LIKE.read_bytes() == before
     by_name = {part.name: part for part in res.parts}
-    assert list(by_name) == list(PAGES)
+    assert list(by_name) == list(PAGES)[:-1]
     assert by_name["Trumpet"].output == tmp_path / "dorico_like - Trumpet.pdf"
     pages_and_distance = {name: (p.pages, p.system_distance) for name, p in by_name.items()}
     assert pages_and_distance == {
@@ -224,3 +233,35 @@ def test_musescore_files_of_the_parts_are_kept_as_exported(tmp_path, fake_musesc
     # The file holds the distance and the system break the PDF was exported with.
     assert float(style.findtext("Style/minSystemDistance")) == FALLBACK_DISTANCES[-1]
     assert render_parts(DORICO_LIKE, tmp_path / "plain").parts[0].mscz is None
+
+
+def test_every_group_with_some_of_the_parts_gets_a_score_of_its_own(tmp_path, fake_musescore):
+    groups = [Group("Percussion", ["Drum Kit", "Timpani"]), Group("Low Brass", ["Trombone"])]
+
+    res = render_parts(DORICO_LIKE, tmp_path, mscz=True, groups=groups)
+
+    assert res.ok
+    assert list(PAGES)[:-1] == [part.name for part in res.parts]
+    (group,) = res.groups
+    assert (group.name, group.output) == ("Percussion", tmp_path / "dorico_like - Percussion.pdf")
+    # A group score keeps its systems apart however many pages it needs.
+    assert (group.pages, group.system_distance) == (5, 12)
+    assert res.group_margin == pytest.approx(0.49969 * 72)
+    with zipfile.ZipFile(group.mscz) as archive:
+        score = ET.fromstring(archive.read("score.mscx"))
+        style = ET.fromstring(archive.read("score_style.mss"))
+    # The trombone is hidden, the page break of the full score is gone, and the label of
+    # the title block names the group.
+    assert [part.findtext("show") for part in score.iter("Part")] == ["0", None, None]
+    assert score.find(".//LayoutBreak") is None
+    assert score.findtext(".//Text[style='poet']/text") == "Percussion"
+    # The landscape page of the full score at the staff size of the parts.
+    assert style.findtext("Style/pageWidth") == "11.6805"
+    assert style.findtext("Style/spatium") == "1.75"
+    assert style.findtext("Style/oddHeaderC") == "$:workTitle: – Percussion"
+
+
+def test_the_group_style_writes_a_dollar_in_the_group_name_as_such(tmp_path):
+    style = ET.parse(write_group_style(tmp_path / "group.mss", "Cash $ Band")).getroot()
+
+    assert style.findtext("Style/evenHeaderC") == "$:workTitle: – Cash $$ Band"

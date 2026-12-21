@@ -220,14 +220,21 @@ def _parts_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
         if not _precheck(a, f):
             failed += 1
             continue
-        res = render_parts(f, out, mscz=_mscz(a))
+        try:
+            res = render_parts(f, out, mscz=_mscz(a), groups=a.settings.groups)
+        except ValueError as exc:
+            print(f"ERROR: {exc}")
+            return 2
         if not res.ok:
             failed += 1
             print(f"FAIL  {res.source.name}\n{res.log}")
             continue
         lines = res.prepared.titles.lines if res.prepared else []
-        print(f"OK    {res.source.name}: {len(res.parts)} parts")
-        for part in res.parts:
+        groups = f", {len(res.groups)} group scores" if res.groups else ""
+        print(f"OK    {res.source.name}: {len(res.parts)} parts{groups}")
+        documents = [(part, res.margin, True) for part in res.parts]
+        documents += [(group, res.group_margin, False) for group in res.groups]
+        for part, margin, fits in documents:
             print(
                 f"      {part.output}: {part.pages} pages, "
                 f"system distance {part.system_distance:g} sp"
@@ -236,13 +243,13 @@ def _parts_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
                 print(f"      MuseScore file: {part.mscz}")
             if logo:
                 stamp = stamp_logo(
-                    part.output, logo, color, margin=res.margin, title_block=[part.name, *lines]
+                    part.output, logo, color, margin=margin, title_block=[part.name, *lines]
                 )
                 for warning in stamp.warnings:
                     print(f"      WARNING: {warning}")
             if part.breaks:
                 print(f"      {part.breaks} system breaks before texts at the right margin")
-            if part.pages > MAX_PAGES:
+            if fits and part.pages > MAX_PAGES:
                 print(f"      WARNING: {part.name} needs more than {MAX_PAGES} pages")
             for text in part.beyond_margin:
                 print(f"      WARNING: {text!r} runs past the right margin")
@@ -271,7 +278,7 @@ def _audio_files(a: argparse.Namespace, out: Path | None) -> int:
             failed += 1
             continue
         try:
-            res = render_audio(f, out, a.settings.audio, midi=_midi(a))
+            res = render_audio(f, out, a.settings.audio, midi=_midi(a), groups=a.settings.groups)
         except ValueError as exc:
             print(f"ERROR: {exc}")
             return 2
@@ -293,10 +300,11 @@ def _audio_files(a: argparse.Namespace, out: Path | None) -> int:
             print(f"      plays the shaped SoundFont {shaped}")
         if res.full_midi:
             print(f"      {res.full_midi}")
-        for practice in res.practice:
+        mixes = res.practice + res.groups
+        for practice in mixes:
             files = [f for f in (practice.mp3, practice.midi) if f is not None]
             print(f"      {', '.join(str(f) for f in files)}")
-        missing = [p.name for p in res.practice if p.mp3 is None or (_midi(a) and p.midi is None)]
+        missing = [p.name for p in mixes if p.mp3 is None or (_midi(a) and p.midi is None)]
         if missing or not res.practice:
             print(f"      WARNING: practice files missing for {', '.join(missing) or 'all parts'}")
             print(res.log)
