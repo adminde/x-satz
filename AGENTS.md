@@ -132,7 +132,8 @@ path, no interactive input, no global state.
 
 ```
 src/xsatz/
-  cli.py        # argparse subcommands: doctor, info, render, parts, audio, distribute, check
+  cli.py        # argparse subcommands: doctor, info, render, parts, audio, distribute, check,
+                #   archive
   musescore.py  # find MuseScore (env MSCORE) and run it headless
   xmlinfo.py    # MusicXML analysis (.musicxml/.xml/.mxl)
   config.py     # x-satz.conf for the command line, never read by the API (ADR 0003)
@@ -145,6 +146,7 @@ src/xsatz/
   audio.py      # MP3 and MIDI of the band and one practice file per part (ADR 0010)
   soundfont.py  # shaped copies of SF2 SoundFonts: later sample starts, shorter fade-ins
   distribute.py # copies of the files of a piece in the folders of the sections (ADR 0011)
+  archive.py    # piece folder into the archive, its copies in the sections deleted (ADR 0011)
   tags.py       # tags of the MP3s that are distributed, with mutagen (ADR 0011)
   styles/       # score.mss and part.mss, the styles shipped with the package
 tests/          # pytest, fixtures: entchen.musicxml (public domain), dorico_like.musicxml (self-made)
@@ -178,6 +180,7 @@ xsatz audio PIECE.musicxml --out OUT/audio         # MP3 of the band and per par
 xsatz parts PIECE.musicxml --distribute --dry-run  # check the sections of x-satz.conf
 xsatz distribute CURRENT/PIECE --dry-run           # the same for files that exist already
 xsatz check CURRENT                                # every piece of a folder, copies nothing
+xsatz archive CURRENT/PIECE ARCHIVE --dry-run      # piece into the archive, copies deleted
 ```
 
 The scores are originals. The logo reaches X-Satz only through `--logo` or `[theme] logo_path` in

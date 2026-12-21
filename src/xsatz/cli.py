@@ -371,6 +371,46 @@ def _cmd_check(a: argparse.Namespace) -> int:
     return 0 if result.ok else 1
 
 
+def _cmd_archive(a: argparse.Namespace) -> int:
+    from xsatz.archive import DELETE, MOVE, REMOVE, execute, plan, survey
+
+    settings = a.settings.distribute
+    if not settings.sections:
+        print("ERROR: archive needs sections in [distribute] of x-satz.conf")
+        return 2
+    if not a.folder.is_dir():
+        print(f"ERROR: {a.folder} is no folder")
+        return 2
+    checked = plan(survey(a.folder, a.archive, settings))
+    if not checked.ok:
+        print(
+            f"FAIL  archive of {checked.piece!r}: nothing changed, {len(checked.problems)} problems"
+        )
+        for note in checked.notes:
+            print(f"      = {note}")
+        for problem in checked.problems:
+            print(f"      - {problem}")
+        return 1
+    if not a.dry_run:
+        try:
+            execute(checked)
+        except OSError as exc:
+            print(f"FAIL  archive of {checked.piece!r} stopped, run it again when fixed: {exc}")
+            return 1
+    for operation in checked.operations:
+        if operation.action == MOVE:
+            print(f"      {MOVE:<9} {operation.source} -> {operation.target}")
+        else:
+            print(f"      {operation.action:<9} {operation.section}: {operation.target}")
+    counts = Counter(operation.action for operation in checked.operations)
+    done = "would be archived" if a.dry_run else "archived"
+    print(
+        f"OK    {checked.piece!r} {done} in {a.archive}: {counts[DELETE]} copies deleted, "
+        f"{counts[REMOVE]} folders removed"
+    )
+    return 0
+
+
 def _cmd_doctor(_: argparse.Namespace) -> int:
     print(f"xsatz {__version__}, Python {sys.version.split()[0]}")
     try:
@@ -504,6 +544,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     s.add_argument("folder", type=Path, help="folder that holds one folder per piece")
     s.set_defaults(func=_cmd_check)
+
+    s = sub.add_parser(
+        "archive",
+        help="move the folder of a piece into the archive and delete its copies in the "
+        "sections of [distribute] in x-satz.conf",
+    )
+    s.add_argument("folder", type=Path, help="folder of the piece among the current pieces")
+    s.add_argument("archive", type=Path, help="folder of the archive")
+    s.add_argument(
+        "--dry-run", action="store_true", help="check and show the archive, change nothing"
+    )
+    s.set_defaults(func=_cmd_archive)
     return p
 
 
