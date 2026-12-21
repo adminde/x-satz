@@ -3,18 +3,23 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 from io import BytesIO
 
-from mutagen.id3 import ID3
+import pytest
+from mutagen.id3 import CHAP, ID3, TXXX
 
 from xsatz.chapters import (
+    BARS_FRAME,
+    Bar,
     Chapter,
+    Timing,
     bar_starts,
-    chapter_frames,
-    chapters,
     milliseconds,
+    read_timing,
+    rehearsal_marks,
     repeats,
     tempo_map,
-    titled_marks,
-    with_chapters,
+    timing,
+    timing_frames,
+    with_timing,
 )
 from xsatz.tags import TagSettings, Track, tagged
 
@@ -66,10 +71,11 @@ def words(text: str) -> str:
     return f"<direction><direction-type><words>{text}</words></direction-type></direction>"
 
 
-def test_only_rehearsal_marks_with_a_title_are_chapters():
-    root = score(mark("1", "Intro"), "", mark("3"), mark("4", "Song"))
+def test_every_rehearsal_mark_is_a_chapter_with_its_title_if_it_has_one():
+    root = score(mark("1", "Intro"), "", mark("3"), mark("4", "Song"), mark(""))
 
-    assert titled_marks(root) == [(0, "Intro"), (3, "Song")]
+    # A mark without text takes the number of its bar.
+    assert rehearsal_marks(root) == [(0, "1 – Intro"), (2, "3"), (3, "4 – Song"), (4, "5")]
 
 
 def test_only_the_words_beside_the_mark_make_the_title():
@@ -80,7 +86,7 @@ def test_only_the_words_beside_the_mark_make_the_title():
     )
     root = score(mark("1", "Song") + tempo + words("cresc."), words("Solo") + mark("2"))
 
-    assert titled_marks(root) == [(0, "Song")]
+    assert rehearsal_marks(root) == [(0, "1 – Song"), (1, "2")]
 
 
 def test_repeats_and_jumps_are_found():
@@ -101,12 +107,29 @@ def test_the_tempo_map_turns_quarters_into_milliseconds():
     assert milliseconds(Fraction(6), division, changes) == 4000
 
 
-def test_chapters_start_at_the_marks_and_the_first_at_the_beginning():
-    root = score("", mark("2", "Intro"), "", mark("4", "Song"))
+def test_every_bar_is_timed_and_every_chapter_starts_at_its_bar():
+    root = score("", mark("2", "Intro"), "", mark("4"))
 
-    found = chapters(titled_marks(root), root, midi(96, [(0, 500_000)]))
+    found = timing(root, root, 0, midi(96, [(0, 500_000)]))
 
-    assert found == [Chapter("Intro", 0, 6000), Chapter("Song", 6000, 8000)]
+    assert found.bars == [
+        Bar("1", 0, 2000),
+        Bar("2", 2000, 4000),
+        Bar("3", 4000, 6000),
+        Bar("4", 6000, 8000),
+    ]
+    # Only a mark on the first bar would start at the beginning, with the count-in.
+    assert found.chapters == [Chapter("2 – Intro", 2000, 6000), Chapter("4", 6000, 8000)]
+
+
+def test_the_count_in_belongs_to_no_bar():
+    source = score(mark("1", "Intro"), mark("2"))
+    sounding = score("", "", "")
+
+    found = timing(source, sounding, 1, midi(96, [(0, 500_000)]))
+
+    assert found.bars == [Bar("1", 2000, 4000), Bar("2", 4000, 6000)]
+    assert found.chapters == [Chapter("1 – Intro", 0, 4000), Chapter("2", 4000, 6000)]
 
 
 def test_an_empty_bar_lasts_as_long_as_its_time_signature():
@@ -160,34 +183,69 @@ def test_tempo_changes_are_found_among_other_events_in_every_track():
     assert milliseconds(Fraction(4), division, changes) == 1500
 
 
-def test_music_without_titles_or_with_repeats_gets_no_chapters():
+def test_music_without_marks_gets_bars_and_music_with_repeats_nothing():
     plain = midi(96, [(0, 500_000)])
-    untitled = score(mark("1"), "")
-    assert chapters(titled_marks(untitled), untitled, plain) == []
+    unmarked = score("", "")
+    assert timing(unmarked, unmarked, 0, plain) == Timing(
+        [Bar("1", 0, 2000), Bar("2", 2000, 4000)], []
+    )
     repeated = score(mark("1", "A"), '<barline><repeat direction="backward"/></barline>')
-    assert chapters(titled_marks(repeated), repeated, plain) == []
+    assert timing(repeated, repeated, 0, plain) is None
 
 
-def test_chapters_are_written_as_a_table_of_contents_and_chapter_frames():
-    marks = [Chapter("Intro", 0, 6000), Chapter("Song", 6000, 8000)]
+TIMES = Timing(
+    [Bar("1", 0, 2000), Bar("2", 2000, 4000), Bar("3", 4000, 6000)],
+    [Chapter("1 – Intro", 0, 2000), Chapter("2", 2000, 6000)],
+)
 
-    tags = ID3(BytesIO(with_chapters(MP3, marks)))
 
+def test_the_marks_are_chapters_and_the_bars_a_text_frame():
+    data = with_timing(MP3, TIMES)
+
+    tags = ID3(BytesIO(data))
     (toc,) = tags.getall("CTOC")
     assert toc.child_element_ids == ["chp0", "chp1"]
-    found = sorted(tags.getall("CHAP"), key=lambda chap: chap.start_time)
-    assert [(c.start_time, c.end_time, str(c.sub_frames["TIT2"])) for c in found] == [
-        (0, 6000, "Intro"),
-        (6000, 8000, "Song"),
-    ]
-    assert with_chapters(MP3, []) == MP3
+    # Only the rehearsal marks are chapters, so that players list them alone.
+    assert len(tags.getall("CHAP")) == 2
+    assert read_timing(data) == TIMES
+    assert read_timing(MP3) is None
 
 
-def test_tagging_keeps_the_chapters_and_replaces_the_rest():
-    marks = [Chapter("Intro", 0, 6000)]
-    source = with_chapters(MP3, marks)
+def test_music_without_marks_gets_no_table_of_contents():
+    data = with_timing(MP3, Timing([Bar("1", 0, 2000)], []))
+
+    assert ID3(BytesIO(data)).getall("CTOC") == []
+    assert read_timing(data) == Timing([Bar("1", 0, 2000)], [])
+
+
+def test_writing_again_replaces_the_earlier_times():
+    shorter = Timing([Bar("1", 0, 1000)], [Chapter("1", 0, 1000)])
+
+    data = with_timing(with_timing(MP3, TIMES), shorter)
+
+    assert read_timing(data) == shorter
+    assert len(timing_frames(data)) == 3
+
+
+def test_foreign_chapters_are_left_out_and_broken_bars_refused():
+    tags = ID3()
+    tags.add(CHAP(element_id="ad", start_time=0, end_time=1000, sub_frames=[]))
+    tags.add(TXXX(encoding=0, desc=BARS_FRAME, text="[[1, 2]]"))
+    out = BytesIO(MP3)
+    tags.save(out, v1=0, v2_version=3)
+
+    with pytest.raises(ValueError):
+        read_timing(out.getvalue())
+    tags.delall(f"TXXX:{BARS_FRAME}")
+    out = BytesIO(MP3)
+    tags.save(out, v1=0, v2_version=3)
+    assert read_timing(out.getvalue()) is None
+
+
+def test_tagging_keeps_the_times_and_replaces_the_rest():
+    source = with_timing(MP3, TIMES)
 
     copy = tagged(source, Track("March", part="Trumpet 1"), TagSettings(album="Marches"), None)
 
-    assert len(chapter_frames(copy)) == 2
+    assert read_timing(copy) == TIMES
     assert str(ID3(BytesIO(copy))["TIT2"]) == "March"

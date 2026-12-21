@@ -42,7 +42,7 @@ from mutagen.id3 import (
 )
 from PIL import Image
 
-from xsatz.chapters import chapter_frames
+from xsatz.chapters import timing_frames
 
 # Side of a cover drawn from an SVG, in pixels, and the share of it the drawing fills.
 # Players show covers small and square, and a larger picture only makes every MP3 heavier.
@@ -53,7 +53,7 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 # and goes up whenever the tags of the same source and settings would come out differently,
 # so that every MP3 tagged before counts as out of date.
 FINGERPRINT_FRAME = "X-Satz"
-FINGERPRINT_VERSION = 2
+FINGERPRINT_VERSION = 3
 # An ID3v2 tag starts with a header of 10 bytes that gives the size of the rest.
 ID3_HEADER = 10
 
@@ -171,9 +171,10 @@ def tagged(data: bytes, track: Track, settings: TagSettings, cover: Cover | None
 
     The whole band gets the album of the settings, a part or group "<album> – <part>". All
     earlier tags go, the ID3v1 tag at the end as well, so that no player shows an old title,
-    except the chapters that ``xsatz audio`` wrote, which belong to the music. No track
-    numbers and no year. The tags are written as ID3v2.3, which every player reads, together
-    with the fingerprint of ``data``, ``track``, ``settings`` and ``cover``.
+    except the times of the bars and rehearsal marks that ``xsatz audio`` wrote, which
+    belong to the music. No track numbers and no year. The tags are written as ID3v2.3,
+    which every player reads, together with the fingerprint of ``data``, ``track``,
+    ``settings`` and ``cover``.
     """
     stamp = fingerprint(content_key(data), track, settings, cover)
     out = BytesIO(data)
@@ -182,7 +183,7 @@ def tagged(data: bytes, track: Track, settings: TagSettings, cover: Cover | None
         album = f"{album} – {track.part}" if album else track.part
     subtitle = f"{track.part} ({track.variant})" if track.part and track.variant else track.part
     tags = ID3()
-    for frame in chapter_frames(data):
+    for frame in timing_frames(data):
         tags.add(frame)
     for frame, value in (
         (TIT2, f"{track.title} ({track.variant})" if track.variant else track.title),

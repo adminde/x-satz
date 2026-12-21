@@ -9,10 +9,10 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from mutagen.id3 import ID3
 
 from xsatz import musescore
 from xsatz.audio import render_audio, scale_velocities, track_count, wav_peak
+from xsatz.chapters import Bar, Chapter, read_timing
 from xsatz.groups import Group
 from xsatz.sounds import COUNT_IN_ID, AudioSettings, CountIn, Sound
 
@@ -142,19 +142,21 @@ def test_render_audio_writes_an_mp3_of_the_band_and_one_per_part(tmp_path, fake_
     assert DORICO_LIKE.read_bytes() == before
 
 
-def test_every_mp3_gets_the_chapters_of_the_titled_rehearsal_marks(tmp_path, fake_musescore):
+def test_every_mp3_gets_the_times_of_the_bars_and_rehearsal_marks(tmp_path, fake_musescore):
     res = render_audio(DORICO_LIKE, tmp_path, AudioSettings(count_in=CountIn()))
 
-    # The fixture names its first section "Intro". The first chapter holds the count-in.
-    assert [(c.title, c.start_ms) for c in res.chapters] == [("Intro", 0)]
-    assert res.chapters[0].end_ms > 0
+    # The fixture marks bar 1 with "1" and the title "Intro". Its chapter holds the count-in.
+    assert [(c.title, c.start_ms) for c in res.timing.chapters] == [("1 – Intro", 0)]
+    assert [b.number for b in res.timing.bars] == ["1"]
     for mp3 in [res.full, *(p.mp3 for p in res.practice)]:
-        (chapter,) = ID3(mp3).getall("CHAP")
-        assert str(chapter.sub_frames["TIT2"]) == "Intro"
+        assert read_timing(mp3.read_bytes()) == res.timing
 
 
-def _with_second_bar(target: Path) -> Path:
-    """The fixture with a second bar in every part, which carries the mark "Song" in the first."""
+def _with_second_bar(target: Path, repeat: bool = False) -> Path:
+    """The fixture with a second bar in every part, which carries the mark "Song" in the first.
+
+    With ``repeat`` the second bar ends with a repeat sign.
+    """
     root = ET.parse(DORICO_LIKE).getroot()
     for number, part in enumerate(root.findall("part")):
         bar = copy.deepcopy(part.find("measure"))
@@ -169,17 +171,9 @@ def _with_second_bar(target: Path) -> Path:
                     "<direction-type><rehearsal>2</rehearsal></direction-type></direction>"
                 ),
             )
+        if repeat:
+            bar.append(ET.fromstring('<barline><repeat direction="backward"/></barline>'))
         part.append(bar)
-    target.write_bytes(ET.tostring(root, encoding="utf-8"))
-    return target
-
-
-def _without_titles(target: Path) -> Path:
-    root = ET.parse(DORICO_LIKE).getroot()
-    for direction in root.iter("direction"):
-        for direction_type in direction.findall("direction-type"):
-            if direction_type.find("words") is not None:
-                direction.remove(direction_type)
     target.write_bytes(ET.tostring(root, encoding="utf-8"))
     return target
 
@@ -197,42 +191,38 @@ def _exports(monkeypatch) -> list[str]:
     return targets
 
 
-def test_the_chapters_start_after_the_count_in_bars(tmp_path, fake_musescore):
+def test_the_bars_start_after_the_count_in(tmp_path, fake_musescore):
     source = _with_second_bar(tmp_path / "piece.musicxml")
     groups = [Group("Low", ["Trombone", "Timp*"])]
 
     res = render_audio(source, tmp_path / "out", AudioSettings(count_in=CountIn()), groups=groups)
 
-    # The fake MIDI has no tempo, so a quarter lasts 500 ms. "Song" starts after the two bars
-    # of the count-in and the first bar, 12 quarters, and the music ends 4 quarters later.
+    # The fake MIDI has no tempo, so a quarter lasts 500 ms. Bar 1 starts after the two bars
+    # of the count-in, 8 quarters, bar 2 with the mark "2" and the title "Song" 4 later.
     assert res.sounds.count_in_bars == 2
-    assert [(c.title, c.start_ms, c.end_ms) for c in res.chapters] == [
-        ("Intro", 0, 6000),
-        ("Song", 6000, 8000),
-    ]
+    assert res.timing.bars == [Bar("1", 4000, 6000), Bar("2", 6000, 8000)]
+    assert res.timing.chapters == [Chapter("1 – Intro", 0, 6000), Chapter("2 – Song", 6000, 8000)]
     assert [g.name for g in res.groups] == ["Low"]
     for mp3 in [res.full, *(p.mp3 for p in res.practice + res.groups)]:
-        assert len(ID3(mp3).getall("CHAP")) == 2
+        assert read_timing(mp3.read_bytes()) == res.timing
 
 
 @pytest.mark.parametrize(
-    ("titled", "midi", "timing_runs"), [(False, False, 0), (True, False, 1), (True, True, 0)]
+    ("repeat", "midi", "timing_runs"), [(False, False, 1), (False, True, 0), (True, False, 0)]
 )
-def test_the_chapters_cost_one_midi_export_only_when_needed(
-    tmp_path, fake_musescore, monkeypatch, titled, midi, timing_runs
+def test_the_times_cost_one_midi_export_only_when_needed(
+    tmp_path, fake_musescore, monkeypatch, repeat, midi, timing_runs
 ):
-    if titled:
-        source = _with_second_bar(tmp_path / "piece.musicxml")
-    else:
-        source = _without_titles(tmp_path / "piece.musicxml")
+    source = _with_second_bar(tmp_path / "piece.musicxml", repeat=repeat)
     exports = _exports(monkeypatch)
 
     res = render_audio(source, tmp_path / "out", midi=midi)
 
-    # A piece without a titled mark starts no MuseScore run for chapters. With the MIDI of the
-    # band (midi=True) the chapters are timed by it, so no MIDI is exported for them alone.
+    # With the MIDI of the band (midi=True) the bars are timed by it, so no MIDI is exported
+    # for them alone. Music that repeats gets no times and starts no MuseScore run for them.
     assert exports.count("timing.mid") == timing_runs
-    assert bool(res.chapters) == titled
+    assert (res.timing is None) == repeat
+    assert res.untimed == ("the music repeats or jumps" if repeat else "")
 
 
 def test_render_audio_plays_the_score_as_written_by_default(tmp_path, fake_musescore):
