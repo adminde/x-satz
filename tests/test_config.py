@@ -58,6 +58,36 @@ def test_a_dict_gives_the_same_settings_as_the_file(tmp_path):
 
 def test_an_empty_dict_gives_empty_settings(tmp_path):
     assert settings_from_dict({}, tmp_path) == Settings()
+    assert settings_from_dict({}) == Settings()
+
+
+def test_without_a_path_every_path_stays_as_written():
+    settings = settings_from_dict(
+        {
+            "theme": {"logo_path": "design/logo.svg"},
+            "audio": {"soundfont_path": "~/fonts", "tags": {"cover_path": "cover.png"}},
+            "distribute": {"sections": {"Trumpets": {"path": "Brass/Trumpets"}, "Drums": {}}},
+        }
+    )
+
+    assert settings.logo == Path("design/logo.svg")
+    assert settings.audio.soundfont_path == Path("~/fonts")
+    assert settings.distribute.tags.cover == Path("cover.png")
+    assert [s.folder for s in settings.distribute.sections] == [
+        Path("Brass/Trumpets"),
+        Path("Drums"),
+    ]
+
+
+def test_without_a_path_the_root_is_joined_but_not_resolved():
+    data = {"distribute": {"root_path": "Sections", "sections": {"Drums": {}}}}
+
+    assert settings_from_dict(data).distribute.sections[0].folder == Path("Sections/Drums")
+
+
+def test_with_a_path_the_sections_still_need_a_root(tmp_path):
+    with pytest.raises(ValueError, match="root_path must name the folder"):
+        settings_from_dict({"distribute": {"sections": {"Drums": {}}}}, tmp_path)
 
 
 @pytest.mark.parametrize(
