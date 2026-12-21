@@ -378,10 +378,12 @@ Set up the development environment and run the gate before every pull request:
 ```
 python -m pip install -e ".[dev]"
 pre-commit install                    # checks on every commit and push
-python tools/gates/verify.py          # pre-commit, tests and a real MuseScore render
+python tools/gates/check.py           # pre-commit, tests and a real MuseScore render
 ```
 
-The CI on GitHub runs the same gate on Linux and Windows.
+The CI on GitHub runs the same gate on Linux and Windows, on every push to `main`, on every
+pull request and every new push to it, and when started by hand. It has no MuseScore, so it
+reports the render stage as "not checked".
 
 ## Project layout
 

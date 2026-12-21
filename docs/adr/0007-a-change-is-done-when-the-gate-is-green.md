@@ -21,7 +21,7 @@ contributors the state of a pull request.
 
 ## Decision
 
-We will have one gate, `python tools/gates/verify.py`, with the stages
+We will have one gate, `python tools/gates/check.py`, with the stages
 
 1. `pre-commit`: `pre-commit run --all-files` is green and leaves no untracked file behind,
 2. `pytest`: the test suite passes,
@@ -51,6 +51,6 @@ The push hook takes longer than a plain test run, because it runs pre-commit on 
 and starts MuseScore once. Untracked files block a push until they are committed or ignored.
 
 Changing a check means changing `.pre-commit-config.yaml`, the tests or
-`tools/gates/verify.py`. A new rule that a check enforces needs a record. The CI stays
+`tools/gates/check.py`. A new rule that a check enforces needs a record. The CI stays
 without MuseScore for now. Installing it there would turn the render stage green in the CI
 as well.

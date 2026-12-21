@@ -26,14 +26,16 @@ python -m venv .venv              # once per clone
 python -m pip install -e ".[dev]" # package in editable mode plus development tools
 pre-commit install                # once per clone: hooks for commit and push
 xsatz doctor                      # is MuseScore 4 found? (otherwise set MSCORE)
-python tools/gates/verify.py      # the gate: pre-commit, pytest, render. 0 green, 1 red, 2 environment error
+python tools/gates/check.py       # the gate: pre-commit, pytest, render. 0 green, 1 red, 2 environment error
 python -m pytest                  # tests alone
 ```
 
 All commands run inside the activated virtual environment. The commit hook runs the file
 checks and Ruff, the push hook runs the whole gate, and the CI (`.github/workflows/ci.yml`)
 runs the same gate on Linux and Windows ([ADR 0007](docs/adr/0007-a-change-is-done-when-the-gate-is-green.md)).
-The CI has no MuseScore, so the stage `render` is "not checked" there.
+The CI runs on every push to `main`, on every pull request and every new push to it, and
+when started by hand, never on a push to a branch without a pull request. The CI has no
+MuseScore, so the stage `render` is "not checked" there.
 
 Dependencies are declared in `pyproject.toml`: runtime ones under `dependencies`, development
 tools under the `dev` extra. Ruff is pinned there to the same version as the `ruff-pre-commit`
@@ -45,7 +47,7 @@ rev in `.pre-commit-config.yaml`; change both together.
   ([ADR 0002](docs/adr/0002-english-as-the-only-repository-language.md)).
 - Present a short plan first and wait for the OK. Ask when a source contradicts the task
   instead of deviating silently.
-- Run `python tools/gates/verify.py` before every push. A change is done only when the gate
+- Run `python tools/gates/check.py` before every push. A change is done only when the gate
   is green. Say which stages ran, which were red and which were not checked.
 - Work on `feature/<name>`, `fix/<name>` or `chore/<name>` and bring it into `main` only
   through a pull request, merged as a merge commit while the gate of its newest commit is
@@ -162,7 +164,7 @@ src/xsatz/
   tags.py       # tags of the MP3s that are distributed, with mutagen (ADR 0011)
   styles/       # score.mss and part.mss, the styles shipped with the package
 tests/          # pytest, fixtures: entchen.musicxml (public domain), dorico_like.musicxml (self-made)
-tools/gates/    # the gate, verify.py
+tools/gates/    # the gate, check.py
 docs/adr/       # architecture decision records
 libs/           # third-party assets (fonts), unmodified, with licence, listed in libs/README.md
 ```
