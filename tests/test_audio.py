@@ -153,8 +153,8 @@ def test_every_mp3_gets_the_chapters_of_the_titled_rehearsal_marks(tmp_path, fak
         assert str(chapter.sub_frames["TIT2"]) == "Intro"
 
 
-def _with_second_bar(target: Path, title: str = "Song") -> Path:
-    """The fixture with a second bar in every part, the first part's marked with ``title``."""
+def _with_second_bar(target: Path) -> Path:
+    """The fixture with a second bar in every part, which carries the mark "Song" in the first."""
     root = ET.parse(DORICO_LIKE).getroot()
     for number, part in enumerate(root.findall("part")):
         bar = copy.deepcopy(part.find("measure"))
@@ -165,7 +165,7 @@ def _with_second_bar(target: Path, title: str = "Song") -> Path:
             bar.insert(
                 0,
                 ET.fromstring(
-                    f"<direction><direction-type><words>{title}</words></direction-type>"
+                    "<direction><direction-type><words>Song</words></direction-type>"
                     "<direction-type><rehearsal>2</rehearsal></direction-type></direction>"
                 ),
             )
@@ -176,9 +176,10 @@ def _with_second_bar(target: Path, title: str = "Song") -> Path:
 
 def _without_titles(target: Path) -> Path:
     root = ET.parse(DORICO_LIKE).getroot()
-    for direction_type in root.iter("direction-type"):
-        for words in direction_type.findall("words"):
-            direction_type.remove(words)
+    for direction in root.iter("direction"):
+        for direction_type in direction.findall("direction-type"):
+            if direction_type.find("words") is not None:
+                direction.remove(direction_type)
     target.write_bytes(ET.tostring(root, encoding="utf-8"))
     return target
 
@@ -228,8 +229,8 @@ def test_the_chapters_cost_one_midi_export_only_when_needed(
 
     res = render_audio(source, tmp_path / "out", midi=midi)
 
-    # A piece without a titled mark starts no MuseScore run for chapters. With --midi the
-    # MIDI of the band times the chapters, so no MIDI is exported for them alone.
+    # A piece without a titled mark starts no MuseScore run for chapters. With the MIDI of the
+    # band (midi=True) the chapters are timed by it, so no MIDI is exported for them alone.
     assert exports.count("timing.mid") == timing_runs
     assert bool(res.chapters) == titled
 
