@@ -9,6 +9,7 @@ from xsatz.mscz import (
     add_copyright_frame,
     break_before_text,
     edit_part,
+    keep_parts,
     mark_groups,
     place_beside_mark,
     play_unisons_once,
@@ -269,6 +270,16 @@ def test_mark_groups_list_the_texts_at_each_rehearsal_mark(tmp_path):
     assert group.tempo == [False, True]
 
 
+def test_mark_groups_read_the_characters_inside_font_changes(tmp_path):
+    bold = "<Measure><voice><RehearsalMark><text><b>1</b>2</text></RehearsalMark>"
+    title = '<SystemText><text><font size="10"/>Own <i>Way</i></text></SystemText>'
+    path = _mscz(tmp_path / "score.mscz", f"{bold}{title}</voice></Measure>")
+
+    (group,) = mark_groups(path)
+
+    assert (group.mark, group.texts) == ("12", ["Own Way"])
+
+
 def test_texts_start_on_the_height_of_the_mark_and_then_move_by_their_shifts(tmp_path):
     path = _marked(tmp_path / "part.mscz")
 
@@ -384,6 +395,27 @@ def test_play_unisons_once_keeps_the_front_part(tmp_path):
     path = tmp_path / "score.mscz"
     _unison_score(path)
 
-    assert play_unisons_once(path, front=2) == 3
+    assert play_unisons_once(path, front={2}) == 3
 
     assert _played(path) == {"1": [False], "2": [True], "3": [False, False], "4": [True, True]}
+
+
+def test_keep_parts_hides_the_other_parts_and_drops_system_and_page_breaks(tmp_path):
+    parts = "".join(f'<Part id="{n}"><Staff id="{n}"/></Part>' for n in (1, 2, 3))
+    section = "<LayoutBreak><subtype>section</subtype></LayoutBreak>"
+    line = "<LayoutBreak><subtype>line</subtype></LayoutBreak>"
+    mscx = (
+        '<?xml version="1.0" encoding="UTF-8"?><museScore version="4.70"><Score>'
+        f'{parts}<Staff id="1"><VBox>{BREAK}</VBox><Measure>{line}</Measure>'
+        f"<Measure>{section}</Measure></Staff></Score></museScore>"
+    )
+    path = tmp_path / "group.mscz"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("score.mscx", mscx)
+
+    assert keep_parts(path, {1}) == 2
+
+    with zipfile.ZipFile(path) as archive:
+        score = ET.fromstring(archive.read("score.mscx")).find("Score")
+    assert [part.findtext("show") for part in score.iter("Part")] == ["0", None, "0"]
+    assert [b.findtext("subtype") for b in score.iter("LayoutBreak")] == ["section"]

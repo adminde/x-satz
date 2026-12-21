@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import difflib
 import filecmp
-import fnmatch
 import os
 import re
 import shutil
@@ -22,6 +21,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from xsatz.groups import Group, matches
 from xsatz.parts import UNSAFE
 from xsatz.prepare import read_titles
 from xsatz.tags import (
@@ -93,18 +93,6 @@ PIECE_END = re.compile(r" - |_| \(")
 # piece written in two ways.
 ALIKE = 0.8
 NEW, REPLACED, UNCHANGED = "new", "replaced", "unchanged"
-
-
-@dataclass
-class Group:
-    """Parts that are set together as a group score and played together as a group mix."""
-
-    name: str
-    # Patterns on the part names, as fnmatch writes them, without regard to case.
-    parts: list[str]
-
-    def holds(self, part: str) -> bool:
-        return matches(part, self.parts)
 
 
 @dataclass
@@ -244,24 +232,23 @@ class Check:
         return not any(piece.problems for piece in self.pieces)
 
 
-def matches(name: str, patterns: list[str]) -> bool:
-    return any(fnmatch.fnmatchcase(name.casefold(), pattern.casefold()) for pattern in patterns)
-
-
 def outputs_of_render(result: RenderResult) -> list[Output]:
     return [Output(SCORE, path) for path in result.outputs if path.suffix.lower() == ".pdf"]
 
 
 def outputs_of_parts(result: PartsResult) -> list[Output]:
-    return [Output(PART, part.output, part.name) for part in result.parts if part.output.exists()]
+    outputs = [Output(PART, part.output, part.name) for part in result.parts]
+    outputs += [Output(GROUP_SCORE, group.output, group.name) for group in result.groups]
+    return [output for output in outputs if output.path.exists()]
 
 
 def outputs_of_audio(result: AudioResult) -> list[Output]:
     outputs = [Output(BAND, path) for path in (result.full, result.full_midi) if path]
-    for practice in result.practice:
-        for path in (practice.mp3, practice.midi):
-            if path is not None:
-                outputs.append(Output(PRACTICE, path, practice.name))
+    for kind, mixes in ((PRACTICE, result.practice), (GROUP_AUDIO, result.groups)):
+        for mix in mixes:
+            for path in (mix.mp3, mix.midi):
+                if path is not None:
+                    outputs.append(Output(kind, path, mix.name))
     return outputs
 
 
@@ -548,8 +535,8 @@ def check(folder: str | Path, settings: DistributeSettings) -> Check:
         if not section.folder.is_dir():
             continue
         inner = {settings.pdf_path, settings.audio_path, settings.video_path}
-        for file in _files_below(section.folder):
-            if any(_of_piece(file, section.folder, name) for name in names):
+        for file in files_below(section.folder):
+            if any(of_piece(file, section.folder, name) for name in names):
                 continue
             between = file.relative_to(section.folder).parts[:-1]
             if between and between[0] not in inner:
@@ -572,7 +559,7 @@ def _folders_in(folder: Path) -> list[Path]:
     return sorted(path for path in folder.iterdir() if path.is_dir() and path.name[0] != ".")
 
 
-def _files_below(folder: Path) -> list[Path]:
+def files_below(folder: Path) -> list[Path]:
     """The PDFs, MP3s, MIDIs and videos in ``folder`` and below, hidden ones left out."""
     found = []
     for top, folders, files in os.walk(folder):
@@ -667,8 +654,8 @@ def _misnamed(
             for suffix in SUFFIXES[kind]:
                 names.add(target_name(settings, piece, kind, name, suffix))
     problems = []
-    for file in _files_below(section.folder):
-        if not _of_piece(file, section.folder, piece):
+    for file in files_below(section.folder):
+        if not of_piece(file, section.folder, piece):
             continue
         names = expected.get(file.parent, set())
         if file.name in names or f"{_variant_base(file.stem)}{file.suffix}" in names:
@@ -688,7 +675,7 @@ def _variant_base(stem: str) -> str | None:
     return match["base"]
 
 
-def _of_piece(file: Path, section_folder: Path, piece: str) -> bool:
+def of_piece(file: Path, section_folder: Path, piece: str) -> bool:
     """Whether ``file`` or a folder between the section and it is named after the piece."""
     between = file.relative_to(section_folder).parts
     return any(_belongs(name, piece) for name in between)
@@ -704,8 +691,8 @@ def _missing(outputs: list[Output], parts: list[str]) -> list[str]:
     """Every kind of file that one part has, every other part must have as well.
 
     Videos and variants are extras that a single part may have alone. Group scores and group
-    mixes are extras as well, because the director decides for every piece which groups get
-    one, such as the trumpets in one piece and nobody in the next.
+    mixes are extras as well, because a group gets them only in the pieces where it holds
+    some but not all parts (ADR 0012), and files made by hand exist for some pieces only.
     """
     have = {(output.kind, output.name, output.suffix) for output in outputs}
     problems = []

@@ -2,8 +2,8 @@
 
 Some layout needs elements that MusicXML cannot carry into MuseScore, such as a frame that
 exists on the first page only. They are added to MuseScore's own file after the import. The
-parts MuseScore extracts from the score get their style and title block here as well, and the
-audio export gets its sounds and volumes (ADR 0010).
+parts MuseScore extracts from the score get their style and title block here as well, a group
+score its parts (ADR 0012), and the audio export gets its sounds and volumes (ADR 0010).
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -182,6 +183,40 @@ def edit_part(mscz: str | Path, name: str, style: str | Path) -> None:
 
     entries[entry] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     _write(mscz, entries)
+
+
+def keep_parts(mscz: str | Path, shown: set[int]) -> int:
+    """Hide every part of the score ``mscz`` but those in ``shown``, in place (ADR 0012).
+
+    The parts are counted from 0 in the order of the score. MuseScore draws rehearsal marks,
+    tempo marks and system texts on the top staff that is shown, so a group score keeps them
+    even when they belong to a part that is hidden. The system and page breaks of the full
+    score go as well, because a group score lays out its systems anew, as a part does.
+    Returns the number of parts hidden.
+    """
+    mscz = Path(mscz)
+    entries, entry = _read(mscz)
+    root = ET.fromstring(entries[entry])
+    score = root.find("Score")
+    if score is None:
+        raise ValueError(f"{mscz}: no score in the file")
+    hidden = 0
+    for index, part in enumerate(score.findall("Part")):
+        if index in shown:
+            continue
+        show = part.find("show")
+        if show is None:
+            show = ET.Element("show")
+            part.insert(0, show)
+        show.text = "0"
+        hidden += 1
+    for holder in list(score.iter()):
+        for layout_break in holder.findall("LayoutBreak"):
+            if layout_break.findtext("subtype") in ("line", "page"):
+                holder.remove(layout_break)
+    entries[entry] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    _write(mscz, entries)
+    return hidden
 
 
 def _drop_font_faces(score: ET.Element) -> None:
@@ -368,16 +403,16 @@ def _plain(element: ET.Element) -> str:
     """The characters of the text of ``element``, without its symbols and font changes.
 
     A symbol such as the note of a tempo mark is stored by its name, which the PDF does not
-    show, so it is left out.
+    show, so it is left out. The characters inside a font change count, such as the bold
+    number of a rehearsal mark in a score imported from MusicXML.
     """
     text = element.find("text")
-    if text is None:
-        return ""
-    parts = [text.text or ""]
-    for child in text.iter():
-        if child is not text:
-            parts.append(child.tail or "")
-    return "".join(parts).strip()
+    return "" if text is None else _characters(text).strip()
+
+
+def _characters(element: ET.Element) -> str:
+    own = "" if element.tag == "sym" else element.text or ""
+    return own + "".join(_characters(child) + (child.tail or "") for child in element)
 
 
 def _mark_measures(root: ET.Element) -> list[tuple[ET.Element, list[ET.Element]]]:
@@ -514,11 +549,12 @@ def _resource(sound: Sound) -> dict:
     }
 
 
-def play_unisons_once(mscz: str | Path, front: int | None = None) -> int:
+def play_unisons_once(mscz: str | Path, front: Collection[int] = ()) -> int:
     """Silence all but one part of every unison group of ``mscz``, in place (ADR 0010).
 
-    The groups are the colours ``xsatz.sounds.tag_unisons`` gave the notes. The part
-    ``front`` sounds where it is in a group, otherwise the first part of the group. A
+    The groups are the colours ``xsatz.sounds.tag_unisons`` gave the notes. The first part
+    of ``front`` in a group sounds, the own part of a practice file or a part of the group
+    of a group mix (ADR 0012), otherwise the first part of the group. A
     silenced note keeps its place in the score and only does not play. Returns the number
     of notes silenced.
     """
@@ -548,7 +584,7 @@ def play_unisons_once(mscz: str | Path, front: int | None = None) -> int:
     for members in groups.values():
         if len(members) < 2:
             continue
-        keep = front if front in members else min(members)
+        keep = min((index for index in members if index in front), default=min(members))
         for index, notes in members.items():
             if index == keep:
                 continue

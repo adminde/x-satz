@@ -48,6 +48,12 @@ by hand. Groups of parts, videos and the tags of the MP3s are part of the distri
 the start. Before the first distribution the whole folder is to be put in order by hand, so
 X-Satz has to list what does not fit, but deletes nothing on its own.
 
+In December 2026 the maintainer decided how a piece that is no longer played leaves the
+sections. The folder of the piece among the current pieces holds everything of it, what the
+arranger delivered, the Dorico projects, the finished files and their old versions, so it
+alone goes into the archive. The copies in the sections are deleted and not archived, because
+the archive is to hold every file once.
+
 The word "register" that the band uses for a section means a pitch range in English, so
 the repository says "section". A section is a folder that gets files. A "group" is a set of
 parts that is set and played together. The sections of the configuration file and the
@@ -62,7 +68,11 @@ of files. Keeping the list of current pieces in the configuration would be a sec
 next to the folders, and was rejected, so the folder of the current pieces is passed on the
 command line. Deleting the old files of a piece during a distribution would spare the work
 by hand, but also delete files made by hand under a name X-Satz does not know. A list of
-variants in the configuration would need an entry for every new kind of variant. Writing
+variants in the configuration would need an entry for every new kind of variant. Archiving
+the copies of the sections next to the folder of the piece would keep every file of a
+section as the players saw it, but it would put the same file into the archive several
+times. Deleting every file of the piece in the sections would spare the checks, but it
+would also delete a file that exists only there, such as a part marked by hand. Writing
 the ID3 tags by hand would avoid a dependency, Mutagen is the usual free library for it.
 
 ## Decision
@@ -141,10 +151,28 @@ files that exist already.
   videos in the sections that belong to none of these pieces, with the piece their name or
   folder gives and a checked piece written alike, as difflib measures it. Putting them right
   is left to a person.
-- **Copies only.** X-Satz copies and never moves or deletes, not even with a check. A target with the same content
-  stays untouched, any other is replaced under the same name. Every copy is written under a
-  temporary name beside its target and renamed in one step. Files that do not belong to the
-  piece stay as they are.
+- **Copies, and an archive as the counterpart.** A distribution and a check copy and never
+  move or delete. A target with the same content stays untouched, any other is replaced
+  under the same name. Every copy is written under a temporary name beside its target and
+  renamed in one step. Files that do not belong to the piece stay as they are. Only
+  `xsatz archive` moves and deletes, as described next.
+- **Archive.** `xsatz archive` with `xsatz.archive` takes the folder of a piece among the
+  current pieces and the folder of the archive, both on the command line, because the
+  archive is one folder that does not change from piece to piece and a setting for it would
+  spare little. It moves the folder of the piece into the archive under its own name and
+  deletes the copies of the piece in the sections. A copy is deleted only when it is a
+  current copy, that is when a distribution of the folder of the piece would leave it
+  untouched, an MP3 compared with the tags it would get. Everything is checked first, and a
+  single problem stops the whole archive: a problem that a distribution of the piece would
+  report, a copy that differs, any other file of the piece in a section, any other file in
+  the folder of the piece in a section that is not flat, a missing archive and a folder of
+  the same name in the archive. The copies are deleted first, then the folders of the piece
+  in the sections that are not flat, which are empty by then, and the folder of the piece
+  is moved last, so that a run that stops halfway can be repeated. `--dry-run` checks and
+  lists the operations without carrying them out. Reading the folders, planning and
+  carrying out the plan are separate functions, so that another program can plan an archive
+  with X-Satz and carry out its operations elsewhere. Bringing a piece back from the
+  archive is not part of it, a distribution of the folder of the piece does that.
 - **No second copy.** With `--distribute` and without `--out`, `render`, `parts` and `audio`
   build in a temporary folder, so the files then exist only in the sections. This narrows
   the default of ADR 0005 for distributions only. Without `--distribute` the results still
@@ -167,13 +195,18 @@ The settings are not checked against the folders when they are read, only when a
 distributed. A part name that matches no pattern stops the distribution, a pattern that
 matches nothing is not reported.
 
-X-Satz writes no group scores or group mixes yet, so group files are only distributed when
-they exist. Taking a piece out of the sections and into an archive is not built. Both bind
-the names decided here, and an archive has to take the variants along with the files of
-X-Satz. Files of pieces that are no longer played stay in the sections until a person
-removes them, `xsatz check` lists them. A distribution with tags reads every MP3 and its
+X-Satz writes group scores and group mixes since
+[ADR 0012](0012-group-scores-and-group-mixes.md), and group files made by hand are distributed
+as well. Archiving a piece takes one command, and it deletes nothing that is not a copy
+of a file the archive keeps. A piece whose sections were changed by hand, such as a part
+marked there, cannot be archived until a person has decided about that file. A change of
+the tags in the settings makes every distributed MP3 differ, so a piece is distributed again
+before it is archived. Files of pieces that were archived by hand before, or that are no
+longer played but were never archived, stay in the sections until a person removes them,
+`xsatz check` lists them. A distribution with tags reads every MP3 and its
 target in full, and the first one after the tags were set replaces every MP3. Mutagen is a
 new dependency, free software under the GPL-2.0-or-later, which the GPL-3.0-or-later of
 X-Satz takes in. Tests cover the recognition, the checks, the
-copies, the tags and the check of all pieces (`tests/test_distribute.py`), the settings
+copies, the tags and the check of all pieces (`tests/test_distribute.py`), the archive and
+its command (`tests/test_archive.py`), the settings
 (`tests/test_config.py`) and the command line (`tests/test_cli.py`).

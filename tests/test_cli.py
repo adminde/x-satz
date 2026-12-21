@@ -18,14 +18,21 @@ def _parts_with_theme(monkeypatch, tmp_path, pages=2):
 
     stamped = {}
 
-    def render_parts(source, out_dir=None, mscz=False):
-        stamped["mscz"] = mscz
+    def render_parts(source, out_dir=None, mscz=False, groups=None):
+        stamped.update(mscz=mscz, groups=groups)
         pdf = tmp_path / "piece - Horn.pdf"
         pdf.write_text("pdf")
-        return parts.PartsResult(Path(source), [parts.Part("Horn", pdf, pages, 12.0)], "")
+        found = parts.PartsResult(Path(source), [parts.Part("Horn", pdf, pages, 12.0)], "")
+        found.margin, found.group_margin = 42.0, 36.0
+        for group in groups:
+            score = tmp_path / f"piece - {group.name}.pdf"
+            score.write_text("pdf")
+            found.groups.append(parts.Part(group.name, score, 5, 12.0))
+        return found
 
-    def stamp_logo(pdf, logo, color=None, **_):
+    def stamp_logo(pdf, logo, color=None, **options):
         stamped.update(logo=logo, color=color)
+        stamped.setdefault("margins", {})[Path(pdf).stem] = options["margin"]
         return theme.StampResult(Path(pdf), Path(logo), pages, pages, color or (0, 0, 0))
 
     monkeypatch.setattr(musescore, "version", lambda: "4.7")
@@ -75,6 +82,27 @@ def test_parts_command_warns_about_parts_longer_than_two_pages(tmp_path, monkeyp
     assert "WARNING: Horn needs more than 2 pages" in out
 
 
+def test_parts_command_builds_the_scores_of_the_groups_of_the_settings(
+    tmp_path, monkeypatch, capsys
+):
+    conf = tmp_path / "x-satz.conf"
+    conf.write_text(
+        '[theme]\nlogo_path = "logo.svg"\n[groups."Low Brass"]\nparts = ["Horn", "Tuba"]\n',
+        encoding="utf-8",
+    )
+    stamped = _parts_with_theme(monkeypatch, tmp_path)
+
+    assert main(["parts", str(FIXTURE)], settings_file=conf) == 0
+
+    assert [group.name for group in stamped["groups"]] == ["Low Brass"]
+    out = capsys.readouterr().out
+    assert "1 parts, 1 group scores" in out
+    assert "piece - Low Brass.pdf: 5 pages" in out
+    # A group score may have as many pages as it needs, and has the margin of the score.
+    assert "WARNING" not in out
+    assert stamped["margins"] == {"piece - Horn": 42.0, "piece - Low Brass": 36.0}
+
+
 OUTPUT_MSCZ = "[output]\nmscz = true\n"
 
 
@@ -113,7 +141,7 @@ def test_midi_option_wins_over_the_settings_file(tmp_path, monkeypatch, conf, op
     settings.write_text(conf, encoding="utf-8")
     asked = {}
 
-    def render_audio(source, out_dir=None, sounds=None, midi=False):
+    def render_audio(source, out_dir=None, sounds=None, midi=False, groups=None):
         asked["midi"] = midi
         raise ValueError("stops here")
 
@@ -194,7 +222,7 @@ def test_parts_distribute_builds_in_a_temporary_folder(tmp_path, monkeypatch):
     conf = _sections(tmp_path)
     used = {}
 
-    def render_parts(source, out_dir=None, mscz=False):
+    def render_parts(source, out_dir=None, mscz=False, groups=None):
         used["out_dir"] = Path(out_dir)
         pdf = Path(out_dir) / "entchen - Trombone.pdf"
         pdf.write_text("pdf", encoding="utf-8")
