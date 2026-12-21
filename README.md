@@ -348,7 +348,8 @@ unnoticed.
 
 An application that uses X-Satz as a library and keeps its settings elsewhere passes the same
 tables as nested dicts to `xsatz.config.settings_from_dict(data, path)`. It gets the same
-checks, and relative paths count from `path`.
+checks, and relative paths count from `path`. Without `path` every path stays as written and
+`root_path` may be left out, for an application that resolves the paths itself.
 
 Such an application can also plan a distribution or a check of files it keeps elsewhere and
 carry out the plan itself. `xsatz.distribute.collect`, `plan` and `check` read nothing: they
