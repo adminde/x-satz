@@ -5,6 +5,7 @@ from mutagen.id3 import ID3
 from PIL import Image
 
 from xsatz.tags import (
+    FINGERPRINT_VERSION,
     ID3_HEADER,
     TagSettings,
     Track,
@@ -39,11 +40,26 @@ def test_tagged_writes_the_tags_and_the_fingerprint_into_the_bytes():
     assert data.endswith(SOURCE)
 
 
+def test_the_picture_follows_the_first_zero_byte_after_the_picture_type():
+    # A reader that ends the description at the first zero byte, whatever its encoding,
+    # must find the picture right behind it.
+    cover = cover_of(png(), ".png")
+
+    data = tagged(SOURCE, TRACK, SETTINGS, cover)
+
+    head = b"APIC"
+    frame = data.index(head) + len(head) + 6
+    mime_end = data.index(b"\x00", frame + 1)
+    description = mime_end + 2
+    picture = data.index(b"\x00", description) + 1
+    assert data[picture : picture + len(cover.data)] == cover.data
+
+
 def test_the_fingerprint_names_its_version_and_changes_with_what_makes_the_copy():
     key = content_key(SOURCE)
     base = fingerprint(key, TRACK, SETTINGS, None)
 
-    assert base.startswith("1:")
+    assert base.startswith(f"{FINGERPRINT_VERSION}:")
     assert base == fingerprint(
         key, Track("March", part="Trumpet 1"), TagSettings(**vars(SETTINGS)), None
     )

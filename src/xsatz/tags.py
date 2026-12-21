@@ -51,7 +51,7 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 # and goes up whenever the tags of the same source and settings would come out differently,
 # so that every MP3 tagged before counts as out of date.
 FINGERPRINT_FRAME = "X-Satz"
-FINGERPRINT_VERSION = 1
+FINGERPRINT_VERSION = 2
 # An ID3v2 tag starts with a header of 10 bytes that gives the size of the rest.
 ID3_HEADER = 10
 
@@ -195,8 +195,12 @@ def tagged(data: bytes, track: Track, settings: TagSettings, cover: Cover | None
     if track.arrangers:
         tags.add(TCOM(encoding=1, text=list(track.arrangers)))
     if cover is not None:
+        # The empty description is written in Latin-1, as a single zero byte. Readers such
+        # as the one Nextcloud draws its previews with end the description at the first zero
+        # byte whatever its encoding, so the two zero bytes of UTF-16 shift the picture by one
+        # byte and it is read as a different image.
         front = PictureType.COVER_FRONT
-        tags.add(APIC(encoding=1, mime=cover.mime, type=front, desc="", data=cover.data))
+        tags.add(APIC(encoding=0, mime=cover.mime, type=front, desc="", data=cover.data))
     tags.add(TXXX(encoding=1, desc=FINGERPRINT_FRAME, text=stamp))
     tags.save(out, v1=0, v2_version=3)
     return out.getvalue()
