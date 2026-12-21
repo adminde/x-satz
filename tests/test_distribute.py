@@ -445,8 +445,16 @@ def test_the_mp3s_get_the_tags_of_the_settings_on_the_way(tmp_path):
         execute(checked)
         return {copy.status for copy in checked.copies}
 
+    def statuses():
+        found = collect([tmp_path / "out"], settings)
+        checked = plan(found.piece, found.outputs, found.parts, settings, musicxml=found.musicxml)
+        return {copy.target.name: copy.status for copy in checked.copies if copy.section == "Drums"}
+
     def tags_of(path: Path) -> dict[str, str]:
-        return {key[:4]: str(frame) for key, frame in ID3(root / path).items() if key != "APIC:"}
+        skipped = ("APIC:", "TXXX:X-Satz")
+        return {
+            key[:4]: str(frame) for key, frame in ID3(root / path).items() if key not in skipped
+        }
 
     assert distribute() == {NEW}
     part = {
@@ -475,6 +483,21 @@ def test_the_mp3s_get_the_tags_of_the_settings_on_the_way(tmp_path):
     assert (tmp_path / "out" / "March - Trumpet 1.mp3").read_text() == "March - Trumpet 1.mp3"
     assert (root / "Drums" / "Sheets" / "March - Snare.pdf").read_text() == "March - Snare.pdf"
     assert distribute() == {UNCHANGED}
+
+    # A copy counts as up to date by its fingerprint: other settings or another source
+    # make it out of date, and so does an MP3 tagged by somebody else.
+    settings.tags.genre = "Marching band"
+    assert statuses()["March - Full band.mp3"] == REPLACED
+    assert statuses()["March - Snare.pdf"] == UNCHANGED
+    distribute()
+    (tmp_path / "out" / "March.mp3").write_text("louder")
+    assert statuses()["March - Full band.mp3"] == REPLACED
+    distribute()
+    copy = root / "Drums" / "Audio" / "March - Full band.mp3"
+    tags = ID3(copy)
+    tags.delall("TXXX")
+    tags.save(copy)
+    assert statuses()["March - Full band.mp3"] == REPLACED
 
 
 def test_a_cover_that_cannot_be_read_is_a_problem(tmp_path):

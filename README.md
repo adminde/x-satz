@@ -241,6 +241,13 @@ builds from, or for `xsatz distribute` from a MusicXML named after the piece in 
 of the piece or in a folder inside it. All earlier tags of the copy go, the ID3v1 tag as
 well, the source keeps its own. An SVG cover is drawn as a square PNG.
 
+Every tagged MP3 also carries a fingerprint in a user text frame named `X-Satz`: a version
+followed by a SHA-256 of the content of the source, the tags and the cover. A copy with the
+fingerprint its source would get now stays untouched; a copy with another fingerprint or
+without one is replaced. Only the tag at the start of a copy is read for that, and the
+first 10 bytes of an MP3 give the size of its tag, so an application that keeps the files
+elsewhere can compare a copy without fetching all of it.
+
 `xsatz check` takes a folder that holds one folder per piece, the current pieces of the band,
 for example. A folder inside it without files of a piece of its own but with folders holds
 pieces as well, such as the pieces of the percussion alone gathered in one folder. It checks every piece as a distribution would and copies nothing. Then it lists
