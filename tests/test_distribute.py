@@ -7,6 +7,7 @@ from mutagen.id3 import ID3
 from PIL import Image
 
 from xsatz.audio import AudioResult, PracticeFile
+from xsatz.config import settings_from_dict
 from xsatz.distribute import (
     BAND,
     GROUP_AUDIO,
@@ -757,3 +758,29 @@ def test_a_check_is_made_from_a_listing_alone():
     data = json.loads(json.dumps(result.to_dict()))
     assert data["leftovers"][0]["path"] == "band/Trumpet 1/Sheets/Polka - Trumpet 1.pdf"
     assert data["pieces"][1]["folder"] == "Current/March"
+
+
+def test_settings_from_a_dict_without_a_path_plan_on_a_relative_listing():
+    data = {
+        "distribute": {
+            "pdf_path": "Sheets",
+            "audio_path": "Audio",
+            "sections": {
+                "Trumpet 1": {"parts": ["Trumpet 1"]},
+                "Drums": {"path": "Percussion", "parts": ["Snare"], "flat": False},
+            },
+        }
+    }
+    settings = settings_from_dict(data).distribute
+    listing = listed(*PURE_FILES, "Trumpet 1/", "Percussion/")
+
+    found = collect([PurePath("out")], settings, listing)
+    planned = plan(found.piece, found.outputs, found.parts, settings, listing)
+
+    assert not planned.problems
+    assert {o.target.as_posix() for o in planned.operations} == {
+        "Trumpet 1/Sheets/March - Trumpet 1.pdf",
+        "Trumpet 1/Audio/March - Trumpet 1.mp3",
+        "Percussion/March/Sheets/March - Snare.pdf",
+        "Percussion/March/Audio/March - Snare.mp3",
+    }
