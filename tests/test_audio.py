@@ -11,6 +11,7 @@ import pytest
 
 from xsatz import musescore
 from xsatz.audio import render_audio, scale_velocities, track_count, wav_peak
+from xsatz.groups import Group
 from xsatz.sounds import COUNT_IN_ID, AudioSettings, CountIn, Sound
 
 DORICO_LIKE = Path(__file__).parent / "fixtures" / "dorico_like.musicxml"
@@ -280,3 +281,32 @@ def test_shaping_needs_the_soundfont_path_and_file(tmp_path, fake_musescore, mon
         render_audio(DORICO_LIKE, tmp_path, AudioSettings())
     with pytest.raises(ValueError, match="Orchestra.sf2"):
         render_audio(DORICO_LIKE, tmp_path, AudioSettings(soundfont_path=tmp_path))
+
+
+def test_a_group_mix_plays_the_parts_outside_the_group_softer(tmp_path, fake_musescore):
+    groups = [
+        Group("Percussion", ["Drum Kit", "Timp*"]),
+        # A group of a single part or of all parts gets no mix of its own.
+        Group("Low Brass", ["Trombone"]),
+        Group("Everybody", ["*"]),
+    ]
+
+    res = render_audio(
+        DORICO_LIKE, tmp_path, AudioSettings(count_in=CountIn()), midi=True, groups=groups
+    )
+
+    assert [p.name for p in res.practice] == ["Trombone", "Drum Kit", "Timpani"]
+    assert [(g.name, g.mp3.name, g.midi.name) for g in res.groups] == [
+        ("Percussion", "dorico_like - Percussion.mp3", "dorico_like - Percussion.mid")
+    ]
+    mix = dict(fake_musescore["mp3"])["dorico_like - Percussion.mp3"]["tracks"]
+    assert [t["out"]["volumeDb"] for t in mix] == [-15, 0, 0, 0]
+    velocities = _velocities(res.groups[0].midi.read_bytes())
+    assert velocities == [[34, 42, 0], [80, 100, 0], [80, 100, 0], [80, 100, 0]]
+
+
+def test_a_group_with_the_name_of_a_part_stops_before_musescore(tmp_path, fake_musescore):
+    with pytest.raises(ValueError, match="the group 'Timpani' has the name of a part"):
+        render_audio(DORICO_LIKE, tmp_path, groups=[Group("Timpani", ["Timp*", "Drum*"])])
+
+    assert fake_musescore["mp3"] == []

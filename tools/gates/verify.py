@@ -86,6 +86,7 @@ def stage_render() -> int:
     import pymupdf
 
     from xsatz.audio import render_audio
+    from xsatz.groups import Group
     from xsatz.parts import render_parts
     from xsatz.render import default_style, render
 
@@ -98,21 +99,29 @@ def stage_render() -> int:
             print(f"{res.outputs[0].name}: {doc.page_count} page(s)")
             if doc.page_count < 1:
                 return RED
-        parts = render_parts(PARTS_FIXTURE, out)
-        if not parts.ok:
+        # The group leaves out the top part, which holds the section title "Intro", so its
+        # score shows whether MuseScore still draws the texts of a hidden part (ADR 0012).
+        groups = [Group("Percussion", ["Drum Kit", "Timpani"])]
+        parts = render_parts(PARTS_FIXTURE, out, groups=groups)
+        if not parts.ok or len(parts.groups) != 1:
             print(parts.log)
             return RED
-        for part in parts.parts:
+        for part in parts.parts + parts.groups:
             print(f"{part.output.name}: {part.pages} page(s)")
-        if not all(part.pages >= 1 for part in parts.parts):
+        if not all(part.pages >= 1 for part in parts.parts + parts.groups):
             return RED
-        audio = render_audio(PARTS_FIXTURE, out, midi=True)
+        with pymupdf.open(parts.groups[0].output) as doc:
+            if "Intro" not in doc[0].get_text():
+                print(f"{parts.groups[0].output.name} lost the section title of the top part")
+                return RED
+        audio = render_audio(PARTS_FIXTURE, out, midi=True, groups=groups)
         if not audio.ok:
             print(audio.log)
             return RED
-        files = [f for p in audio.practice for f in (p.mp3, p.midi) if f is not None]
-        print(f"{audio.full.name}: {len(files)} practice MP3s and MIDIs")
-        return GREEN if len(files) == 2 * len(parts.parts) and audio.full_midi else RED
+        mixes = audio.practice + audio.groups
+        files = [f for p in mixes for f in (p.mp3, p.midi) if f is not None]
+        print(f"{audio.full.name}: {len(files)} practice and group MP3s and MIDIs")
+        return GREEN if len(files) == 2 * len(parts.parts) + 2 and audio.full_midi else RED
 
 
 STAGES: tuple[tuple[str, Callable[[], int]], ...] = (

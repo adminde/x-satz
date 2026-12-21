@@ -195,8 +195,9 @@ The settings are not checked against the folders when they are read, only when a
 distributed. A part name that matches no pattern stops the distribution, a pattern that
 matches nothing is not reported.
 
-X-Satz writes no group scores or group mixes yet, so group files are only distributed when
-they exist. Archiving a piece takes one command, and it deletes nothing that is not a copy
+X-Satz writes group scores and group mixes since
+[ADR 0012](0012-group-scores-and-group-mixes.md), and group files made by hand are distributed
+as well. Archiving a piece takes one command, and it deletes nothing that is not a copy
 of a file the archive keeps. A piece whose sections were changed by hand, such as a part
 marked there, cannot be archived until a person has decided about that file. A change of
 the tags in the settings makes every distributed MP3 differ, so a piece is distributed again

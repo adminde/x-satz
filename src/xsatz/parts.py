@@ -1,4 +1,7 @@
-"""Parts: one PDF per instrument, extracted from the full score by MuseScore (ADR 0009)."""
+"""Parts: one PDF per instrument, extracted from the full score by MuseScore (ADR 0009).
+
+The scores of the groups of parts are made here as well, from the same import (ADR 0012).
+"""
 
 from __future__ import annotations
 
@@ -15,10 +18,12 @@ from pathlib import Path
 import pymupdf
 
 from xsatz import musescore
+from xsatz.groups import Group, members
 from xsatz.mscz import (
     MarkGroup,
     break_before_text,
     edit_part,
+    keep_parts,
     mark_groups,
     place_beside_mark,
     reads_as,
@@ -26,8 +31,9 @@ from xsatz.mscz import (
     shrink_blank_lines,
     system_distance,
 )
-from xsatz.prepare import PrepareResult, prepare
+from xsatz.prepare import PrepareResult, part_names, prepare
 from xsatz.render import default_style
+from xsatz.xmlinfo import load
 
 MAX_PAGES = 2
 # The systems of a part keep the distance of the part style. Only when that leaves at most
@@ -47,6 +53,20 @@ LINE_GAP = 0.3
 # MuseScore aligns texts by the advance width of their glyphs, so the outlines of a text
 # set flush right, such as the page number, end a fraction of a point past the margin.
 MARGIN_TOLERANCE = 2.0
+# The keys of the score style that a group score takes over: the landscape page and its
+# margins.
+PAGE_KEYS = (
+    "pageWidth",
+    "pageHeight",
+    "pagePrintableWidth",
+    "pageEvenLeftMargin",
+    "pageOddLeftMargin",
+    "pageEvenTopMargin",
+    "pageEvenBottomMargin",
+    "pageOddTopMargin",
+    "pageOddBottomMargin",
+    "pageTwosided",
+)
 # Characters that Windows does not allow in file names.
 UNSAFE = re.compile(r'[<>:"/\\|?*]')
 
@@ -73,10 +93,14 @@ class PartsResult:
     prepared: PrepareResult | None = None
     # Left page margin of the parts in points, where the logo starts.
     margin: float = 0.0
+    # The scores of the groups (ADR 0012) and their left page margin in points.
+    groups: list[Part] = field(default_factory=list)
+    group_margin: float = 0.0
 
     @property
     def ok(self) -> bool:
-        return bool(self.parts) and all(part.output.exists() for part in self.parts)
+        documents = self.parts + self.groups
+        return bool(self.parts) and all(document.output.exists() for document in documents)
 
 
 def default_part_style() -> Path:
@@ -90,9 +114,12 @@ def part_file_name(stem: str, name: str, suffix: str = "pdf") -> str:
 
 
 def render_parts(
-    source: str | Path, out_dir: str | Path | None = None, mscz: bool = False
+    source: str | Path,
+    out_dir: str | Path | None = None,
+    mscz: bool = False,
+    groups: list[Group] | None = None,
 ) -> PartsResult:
-    """Render every part of ``source`` as a PDF of its own.
+    """Render every part of ``source`` as a PDF of its own, and the score of every group.
 
     Without ``out_dir`` the parts are written next to ``source``. MuseScore imports a prepared
     copy with the score style, as for the full score (ADR 0008), and extracts the parts from
@@ -103,12 +130,19 @@ def render_parts(
     part is exported again. A part with a text past the right margin gets a system break
     before the measure of that text and is exported again first. With ``mscz`` MuseScore's
     file of every part, as its PDF was exported from it, is written next to the PDF.
+
+    Every group of ``groups`` that holds some but not all parts of the piece gets a score of
+    its own, ``<stem> - <group>.pdf``: the imported score with the other parts hidden, in the
+    group style, arranged and fitted like a part but with as many pages as it needs
+    (ADR 0012). Raises ValueError for a group with the name of a part.
     """
     source = Path(source)
     out_dir = Path(out_dir) if out_dir is not None else source.parent
+    chosen = members(groups or [], part_names(load(source)))
     out_dir.mkdir(parents=True, exist_ok=True)
     score_style, part_style = default_style(), default_part_style()
     margin, right = _margins(part_style)
+    group_margin, group_right = _margins(score_style)
     spatium = _spatium(part_style)
     with tempfile.TemporaryDirectory(prefix="xsatz-") as work:
         reads = Path(work) / f"{source.stem}.musicxml"
@@ -120,47 +154,57 @@ def render_parts(
         shrink_blank_lines(score)
         extracted = musescore.run(["--score-parts", str(score)])
         log += extracted.stderr
-        pending: list[tuple[Part, Path]] = []
+        pending: list[_Job] = []
         for index, (name, data) in enumerate(_extracted_parts(extracted.stdout)):
             file = Path(work) / f"part-{index}.mscz"
             file.write_bytes(data)
             edit_part(file, name, part_style)
             part = Part(name, out_dir / part_file_name(source.stem, name))
-            part.system_distance = system_distance(file)
-            pending.append((part, file))
-        files = list(pending)
-        rounds: dict[str, int] = {}
-        settled: set[str] = set()
+            pending.append(_Job(part, file, margin, right, fits=True))
+        for index, (group, held) in enumerate(chosen):
+            file = Path(work) / f"group-{index}.mscz"
+            shutil.copyfile(score, file)
+            keep_parts(file, set(held))
+            style = write_group_style(Path(work) / f"group-{index}.mss", group.name)
+            edit_part(file, group.name, style)
+            document = Part(group.name, out_dir / part_file_name(source.stem, group.name))
+            pending.append(_Job(document, file, group_margin, group_right, fits=False))
+        for job in pending:
+            job.document.system_distance = system_distance(job.file)
+        jobs = list(pending)
         normal = _style_number(part_style, "minSystemDistance")
         # Every round exports into the working directory. Only the finished PDF goes to
         # ``out_dir``, so nobody sees a half done part there, and a PDF that is open in a
         # viewer meanwhile stops nothing but the last copy.
         while pending:
             # An old file must not pass for the result of a failed export.
-            for _, file in pending:
-                file.with_suffix(".pdf").unlink(missing_ok=True)
-            job = Path(work) / "job.json"
-            job.write_text(
-                json.dumps([{"in": str(m), "out": str(m.with_suffix(".pdf"))} for _, m in pending]),
+            for job in pending:
+                job.file.with_suffix(".pdf").unlink(missing_ok=True)
+            job_file = Path(work) / "job.json"
+            job_file.write_text(
+                json.dumps(
+                    [{"in": str(j.file), "out": str(j.file.with_suffix(".pdf"))} for j in pending]
+                ),
                 encoding="utf-8",
             )
-            log += _run(["-j", str(job)])
-            too_long = []
-            for part, file in pending:
+            log += _run(["-j", str(job_file)])
+            again = []
+            for job in pending:
+                part, file = job.document, job.file
                 pdf = file.with_suffix(".pdf")
-                if rounds.get(part.name, 0) < ARRANGE_ROUNDS:
-                    rounds[part.name] = rounds.get(part.name, 0) + 1
-                    if _arrange_marks(pdf, file, margin, right, spatium):
-                        too_long.append((part, file))
+                if job.rounds < ARRANGE_ROUNDS:
+                    job.rounds += 1
+                    if _arrange_marks(pdf, file, job.left, job.right, spatium):
+                        again.append(job)
                         continue
                 part.pages = _page_count(pdf)
-                part.beyond_margin = _beyond_margin(pdf, right)
+                part.beyond_margin = _beyond_margin(pdf, job.right)
                 added = sum(break_before_text(file, text) for text in part.beyond_margin)
                 if added:
                     part.breaks += added
-                    too_long.append((part, file))
+                    again.append(job)
                     continue
-                if part.pages <= MAX_PAGES or part.name in settled:
+                if not job.fits or part.pages <= MAX_PAGES or job.settled:
                     continue
                 if part.system_distance not in FALLBACK_DISTANCES:
                     if _systems_on_last_page(pdf, spatium) > OVERFLOW_SYSTEMS:
@@ -172,21 +216,67 @@ def render_parts(
                 else:
                     # The closer systems did not save the page, so the part keeps its distance.
                     distance = normal
-                    settled.add(part.name)
+                    job.settled = True
                 part.system_distance = distance
                 set_system_distance(file, distance)
-                too_long.append((part, file))
-            pending = too_long
-        for part, file in files:
-            pdf = file.with_suffix(".pdf")
+                again.append(job)
+            pending = again
+        for job in jobs:
+            pdf = job.file.with_suffix(".pdf")
             if pdf.exists():
-                shutil.copyfile(pdf, part.output)
+                shutil.copyfile(pdf, job.document.output)
             else:
-                part.output.unlink(missing_ok=True)
+                job.document.output.unlink(missing_ok=True)
             if mscz and pdf.exists():
-                part.mscz = part.output.with_suffix(".mscz")
-                shutil.copyfile(file, part.mscz)
-    return PartsResult(source, [part for part, _ in files], log[-2000:], info, margin)
+                job.document.mscz = job.document.output.with_suffix(".mscz")
+                shutil.copyfile(job.file, job.document.mscz)
+    return PartsResult(
+        source,
+        [job.document for job in jobs if job.fits],
+        log[-2000:],
+        info,
+        margin,
+        groups=[job.document for job in jobs if not job.fits],
+        group_margin=group_margin,
+    )
+
+
+@dataclass
+class _Job:
+    """A part or a group score on its way through the exports."""
+
+    document: Part
+    file: Path
+    # Left and right edge of the printable width of its style, in points.
+    left: float
+    right: float
+    # Whether the document is a part, which has to fit on MAX_PAGES if it can.
+    fits: bool
+    rounds: int = 0
+    # Whether the closer systems did not save a page and the part keeps its distance.
+    settled: bool = False
+
+
+def write_group_style(target: Path, name: str) -> Path:
+    """Write the style of the group score ``name`` to ``target`` and return ``target``.
+
+    A group score is set at the size of the parts, so that the players read the same notes
+    in both, on the landscape page of the full score, like the group scores the musical
+    director set by hand (ADR 0012). The running header names the group, because MuseScore
+    knows no part name in a full score.
+    """
+    style = ET.parse(default_part_style())
+    page = ET.parse(default_style()).getroot().find("Style")
+    own = style.getroot().find("Style")
+    for key in PAGE_KEYS:
+        own.find(key).text = page.findtext(key)
+    # MuseScore reads "$" as the start of a field and "$$" as the character itself.
+    header = name.replace("$", "$$")
+    for key in ("evenHeaderC", "oddHeaderC"):
+        element = own.find(key)
+        element.text = element.text.replace("$I", header)
+    style.write(target, encoding="utf-8", xml_declaration=True)
+    return target
 
 
 def _extracted_parts(stdout: str) -> list[tuple[str, bytes]]:
