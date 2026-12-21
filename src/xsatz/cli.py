@@ -87,10 +87,10 @@ def _precheck(a: argparse.Namespace, source: Path) -> bool:
     """
     if not a.distribute:
         return True
-    from xsatz.distribute import plan
+    from xsatz.distribute import plan_on_disk
 
     piece, parts = _piece_and_parts(a, source)
-    checked = plan(piece, [], parts, a.settings.distribute)
+    checked = plan_on_disk(piece, [], parts, a.settings.distribute)
     if not checked.ok:
         _report_problems(checked.piece, checked.problems, checked.notes)
     return checked.ok
@@ -100,10 +100,10 @@ def _distribute(a: argparse.Namespace, source: Path, outputs: list[Output]) -> b
     """Distribute the files built from ``source`` when asked to. False when that failed."""
     if not a.distribute:
         return True
-    from xsatz.distribute import plan
+    from xsatz.distribute import plan_on_disk
 
     piece, parts = _piece_and_parts(a, source)
-    checked = plan(piece, outputs, parts, a.settings.distribute, musicxml=source)
+    checked = plan_on_disk(piece, outputs, parts, a.settings.distribute, musicxml=source)
     return _carry_out(checked, a.dry_run)
 
 
@@ -129,9 +129,9 @@ def _carry_out(checked: Plan, dry_run: bool) -> bool:
             return False
     for note in checked.notes:
         print(f"      = {note}")
-    for copy in checked.copies:
+    for copy in checked.operations:
         print(f"      {copy.status:<9} {copy.section}: {copy.target}")
-    counts = Counter(copy.status for copy in checked.copies)
+    counts = Counter(copy.status for copy in checked.operations)
     done = "would be distributed" if dry_run else "distributed"
     print(
         f"OK    {checked.piece!r} {done}: {counts[NEW]} new, {counts[REPLACED]} replaced, "
@@ -314,19 +314,19 @@ def _audio_files(a: argparse.Namespace, out: Path | None) -> int:
 
 
 def _cmd_distribute(a: argparse.Namespace) -> int:
-    from xsatz.distribute import collect, plan
+    from xsatz.distribute import collect_on_disk, plan_on_disk
 
     settings = a.settings.distribute
     if not settings.sections:
         print("ERROR: distribute needs sections in [distribute] of x-satz.conf")
         return 2
-    collected = collect(a.paths, settings, a.piece)
+    collected = collect_on_disk(a.paths, settings, a.piece)
     for path in collected.ignored:
         print(f"      ignored: {path}")
     problems = list(collected.problems)
     checked = None
     if collected.piece:
-        checked = plan(
+        checked = plan_on_disk(
             collected.piece,
             collected.outputs,
             collected.parts,
@@ -341,7 +341,7 @@ def _cmd_distribute(a: argparse.Namespace) -> int:
 
 
 def _cmd_check(a: argparse.Namespace) -> int:
-    from xsatz.distribute import check
+    from xsatz.distribute import check_on_disk
 
     settings = a.settings.distribute
     if not settings.sections:
@@ -350,7 +350,7 @@ def _cmd_check(a: argparse.Namespace) -> int:
     if not a.folder.is_dir():
         print(f"ERROR: {a.folder} is no folder")
         return 2
-    result = check(a.folder, settings)
+    result = check_on_disk(a.folder, settings)
     for piece in result.pieces:
         name = repr(piece.piece) if piece.piece else piece.folder.name
         if not piece.problems:

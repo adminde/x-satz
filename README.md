@@ -350,6 +350,16 @@ An application that uses X-Satz as a library and keeps its settings elsewhere pa
 tables as nested dicts to `xsatz.config.settings_from_dict(data, path)`. It gets the same
 checks, and relative paths count from `path`.
 
+Such an application can also plan a distribution or a check of files it keeps elsewhere and
+carry out the plan itself. `xsatz.distribute.collect`, `plan` and `check` read nothing: they
+take an `xsatz.files.Listing` of the files and folders, with the SHA-256 of a file as its
+key and the fingerprint in the tag of an MP3, and return the copies with their status as
+`xsatz.files.Operation`s. All paths are in one space, absolute or relative to a root the
+application chooses. A plan goes to JSON with `to_dict()` and back with
+`Plan.from_dict(data, cover)`. The command line lists the local disk for these functions
+with `collect_on_disk`, `plan_on_disk` and `check_on_disk` and carries out a plan with
+`execute`; an MP3 is tagged on its own with `xsatz.tags.tagged(data, track, tags, cover)`.
+
 Titles and credits come from the MusicXML of the piece itself.
 
 ## Contributing

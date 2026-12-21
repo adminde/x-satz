@@ -9,11 +9,11 @@ from xsatz.distribute import (
     SCORE,
     DistributeSettings,
     Section,
-    check,
-    collect,
+    check_on_disk,
+    collect_on_disk,
 )
 from xsatz.distribute import execute as distribute_files
-from xsatz.distribute import plan as plan_distribution
+from xsatz.distribute import plan_on_disk as plan_distribution
 from xsatz.tags import TagSettings
 
 
@@ -43,7 +43,7 @@ def distributed(tmp_path: Path, settings: DistributeSettings) -> Path:
     files(piece / "Audio", "March.mp3", "March - Trumpet.mp3", "March - Snare.mp3")
     files(piece / "Sheets" / "_old", "March - Trumpet.pdf")
     files(piece / "Dorico", "March.dorico")
-    found = collect([piece], settings)
+    found = collect_on_disk([piece], settings)
     distribute_files(plan_distribution(found.piece, found.outputs, found.parts, settings))
     (tmp_path / "Archive").mkdir()
     return piece
@@ -79,7 +79,7 @@ def test_the_copies_are_deleted_and_the_folder_of_the_piece_is_moved_last(tmp_pa
         "Trumpet/Audio",
         "Trumpet/Sheets",
     ]
-    assert check(tmp_path / "Current", settings).leftovers == []
+    assert check_on_disk(tmp_path / "Current", settings).leftovers == []
 
 
 def test_a_plan_alone_changes_nothing(tmp_path):

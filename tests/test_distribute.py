@@ -1,5 +1,6 @@
+import json
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePath
 
 import pytest
 from mutagen.id3 import ID3
@@ -21,18 +22,23 @@ from xsatz.distribute import (
     Group,
     Missing,
     Output,
+    Plan,
     Section,
     check,
+    check_on_disk,
     collect,
+    collect_on_disk,
     execute,
     outputs_of_audio,
     outputs_of_parts,
     outputs_of_render,
     plan,
+    plan_on_disk,
 )
+from xsatz.files import Entry, Listing
 from xsatz.parts import Part, PartsResult
 from xsatz.render import RenderResult
-from xsatz.tags import TagSettings
+from xsatz.tags import TagSettings, Track, fingerprint
 
 PARTS = ["Trumpet 1", "Trumpet 2", "Snare"]
 DORICO_LIKE = Path(__file__).parent / "fixtures" / "dorico_like.musicxml"
@@ -87,7 +93,7 @@ def test_existing_files_are_recognised_by_their_names(tmp_path):
     built(tmp_path / "out")
     files(tmp_path / "out", "March.musicxml", ".March - Trumpet 1.pdf", "March (live).m4a")
 
-    found = collect([tmp_path / "out"], settings)
+    found = collect_on_disk([tmp_path / "out"], settings)
 
     assert found.piece == "March"
     assert not found.problems
@@ -109,7 +115,7 @@ def test_the_score_and_band_names_of_the_settings_are_recognised(tmp_path):
     settings = settings_in(tmp_path / "band", score_name="Score", band_name="Full band")
     names = ["March - Score.pdf", "March - Full band.mp3", "March - Score.mp3"]
 
-    found = collect(files(tmp_path / "out", *names), settings)
+    found = collect_on_disk(files(tmp_path / "out", *names), settings)
 
     assert sorted((output.kind, output.path.name) for output in found.outputs) == [
         (BAND, "March - Full band.mp3"),
@@ -123,8 +129,8 @@ def test_a_piece_that_the_names_do_not_make_clear_has_to_be_named(tmp_path):
     settings = settings_in(tmp_path / "band")
     single = files(tmp_path / "out", "March - Trumpet 1.pdf")
 
-    assert "--piece" in collect(single, settings).problems[0]
-    found = collect(single, settings, piece="March")
+    assert "--piece" in collect_on_disk(single, settings).problems[0]
+    found = collect_on_disk(single, settings, piece="March")
     assert not found.problems
     assert found.outputs[0].kind == PART
 
@@ -133,7 +139,7 @@ def test_files_named_by_hand_stop_the_collection(tmp_path):
     settings = settings_in(tmp_path / "band")
     names = ["March.pdf", "March_Trumpet 1.pdf", "March - Trumpet 2.pdf"]
 
-    found = collect(files(tmp_path / "out", *names), settings)
+    found = collect_on_disk(files(tmp_path / "out", *names), settings)
 
     assert found.problems == [
         f"{tmp_path / 'out' / 'March_Trumpet 1.pdf'} is not named like a file of 'March'"
@@ -144,12 +150,12 @@ def test_every_section_gets_its_parts_the_band_and_its_groups(tmp_path):
     root = tmp_path / "band"
     settings = settings_in(root, band_name="Full band")
     built(tmp_path / "out")
-    found = collect([tmp_path / "out"], settings)
+    found = collect_on_disk([tmp_path / "out"], settings)
 
-    checked = plan(found.piece, found.outputs, found.parts, settings)
+    checked = plan_on_disk(found.piece, found.outputs, found.parts, settings)
 
     assert checked.ok, checked.problems
-    assert relative(root, checked.copies) == {
+    assert relative(root, checked.operations) == {
         "Trumpet 1/Sheets/March - Trumpet 1.pdf",
         "Trumpet 1/Audio/March - Trumpet 1.mp3",
         "Trumpet 1/Audio/March - Full band.mp3",
@@ -167,7 +173,7 @@ def test_every_section_gets_its_parts_the_band_and_its_groups(tmp_path):
         "Conductor/Audio/March - Brass.mp3",
         "Conductor/Audio/March - Drums.mp3",
     }
-    assert {copy.status for copy in checked.copies} == {NEW}
+    assert {copy.status for copy in checked.operations} == {NEW}
 
 
 def test_a_part_without_a_section_stops_everything(tmp_path):
@@ -176,7 +182,7 @@ def test_a_part_without_a_section_stops_everything(tmp_path):
     outputs = [Output(PART, path, "Tuba") for path in files(tmp_path, "March - Tuba.pdf")]
     outputs += [Output(SCORE, path) for path in files(tmp_path, "March.pdf")]
 
-    checked = plan("March", outputs, ["Tuba"], settings)
+    checked = plan_on_disk("March", outputs, ["Tuba"], settings)
 
     assert checked.problems == ["no section gets the part 'Tuba'"]
     with pytest.raises(ValueError):
@@ -187,9 +193,9 @@ def test_a_part_without_a_section_stops_everything(tmp_path):
 def test_a_kind_of_file_that_one_part_has_every_part_needs(tmp_path):
     settings = settings_in(tmp_path / "band")
     names = ["March - Trumpet 1.pdf", "March - Trumpet 2.pdf", "March - Trumpet 1.mp3"]
-    found = collect(files(tmp_path / "out", *names), settings)
+    found = collect_on_disk(files(tmp_path / "out", *names), settings)
 
-    checked = plan(found.piece, found.outputs, PARTS, settings)
+    checked = plan_on_disk(found.piece, found.outputs, PARTS, settings)
 
     assert checked.problems == [
         "'Snare' has no part as pdf",
@@ -202,7 +208,7 @@ def test_a_group_may_have_files_that_another_group_lacks(tmp_path):
     settings = settings_in(tmp_path / "band")
     outputs = [Output(GROUP_AUDIO, path, "Brass") for path in files(tmp_path, "March - Brass.mp3")]
 
-    assert plan("March", outputs, ["Trumpet 1", "Snare"], settings).ok
+    assert plan_on_disk("March", outputs, ["Trumpet 1", "Snare"], settings).ok
 
 
 def test_files_of_the_piece_that_x_satz_would_not_write_stop_everything(tmp_path):
@@ -216,7 +222,7 @@ def test_files_of_the_piece_that_x_satz_would_not_write_stop_everything(tmp_path
     files(section / "Old", "March - Trumpet 1.pdf")
     files(section / "March" / "Video", "Clip.mp4")
 
-    checked = plan("March", [], PARTS, settings)
+    checked = plan_on_disk("March", [], PARTS, settings)
 
     assert checked.problems == [
         f"Trumpet 1: {path} is no file X-Satz writes for 'March' there, rename or remove it"
@@ -239,7 +245,7 @@ def test_variants_of_the_files_x_satz_writes_may_stay_in_a_section(tmp_path):
     files(sheets, "March - Trumpet 2 (Bass).pdf", "March - Trumpet 1 ().pdf")
     files(sheets, "March - Trumpet 1 ( Bass).pdf", "March - Trumpet 1(Bass).pdf")
 
-    checked = plan("March", [], PARTS, settings)
+    checked = plan_on_disk("March", [], PARTS, settings)
 
     assert checked.problems == [
         f"Trumpet 1: {sheets / name} is no file X-Satz writes for 'March' there, "
@@ -261,8 +267,8 @@ def test_videos_and_variants_go_where_their_file_goes(tmp_path):
     files(tmp_path / "out", "March - Trumpet 1 (2).mp4", "March - Brass.mov", "March.mp4")
     [by_hand] = files(root / "Trumpet 2" / "Sheets", "March - Trumpet 2 (Bass).pdf")
 
-    found = collect([tmp_path / "out"], settings)
-    checked = plan(found.piece, found.outputs, found.parts, settings)
+    found = collect_on_disk([tmp_path / "out"], settings)
+    checked = plan_on_disk(found.piece, found.outputs, found.parts, settings)
     execute(checked)
 
     assert found.problems == [] and found.ignored == []
@@ -276,10 +282,10 @@ def test_videos_and_variants_go_where_their_file_goes(tmp_path):
         "Trumpet 1/Video/March.mp4",
         "Trumpet 2/Video/March - Brass.mov",
         "Drums/Video/March.mp4",
-    } <= relative(root, checked.copies)
+    } <= relative(root, checked.operations)
     assert not [
         copy
-        for copy in checked.copies
+        for copy in checked.operations
         if copy.section == "Conductor" and "Video" in copy.target.parts
     ]
     assert by_hand.read_text(encoding="utf-8") == by_hand.name
@@ -290,15 +296,15 @@ def test_a_part_may_have_a_video_alone_but_needs_a_section(tmp_path):
     settings = settings_in(root)
     built(tmp_path / "out")
     files(tmp_path / "out", "March - Bass Drum.mp4")
-    found = collect([tmp_path / "out"], settings)
+    found = collect_on_disk([tmp_path / "out"], settings)
 
-    checked = plan(found.piece, found.outputs, found.parts, settings)
+    checked = plan_on_disk(found.piece, found.outputs, found.parts, settings)
     files(tmp_path / "out", "March - Tuba.mp4")
-    found = collect([tmp_path / "out"], settings)
+    found = collect_on_disk([tmp_path / "out"], settings)
 
     assert checked.ok, checked.problems
-    assert "Drums/Video/March - Bass Drum.mp4" in relative(root, checked.copies)
-    assert plan(found.piece, found.outputs, found.parts, settings).problems == [
+    assert "Drums/Video/March - Bass Drum.mp4" in relative(root, checked.operations)
+    assert plan_on_disk(found.piece, found.outputs, found.parts, settings).problems == [
         "no section gets the part 'Tuba'"
     ]
 
@@ -312,7 +318,7 @@ def test_the_folder_of_a_piece_is_read_with_its_folders_for_the_files(tmp_path):
     files(piece / "Old", "March - Snare.pdf")
     files(piece, "March.musicxml")
 
-    found = collect([piece], settings)
+    found = collect_on_disk([piece], settings)
 
     assert found.problems == []
     assert sorted(output.path.relative_to(piece).as_posix() for output in found.outputs) == [
@@ -327,12 +333,14 @@ def test_the_folder_of_a_piece_is_read_with_its_folders_for_the_files(tmp_path):
 def test_a_section_without_a_part_of_the_piece_gets_nothing_of_it(tmp_path):
     root = tmp_path / "band"
     settings = settings_in(root)
-    found = collect(files(tmp_path / "Solo", "Solo.pdf", "Solo.mp3", "Solo - Snare.pdf"), settings)
+    found = collect_on_disk(
+        files(tmp_path / "Solo", "Solo.pdf", "Solo.mp3", "Solo - Snare.pdf"), settings
+    )
 
-    checked = plan(found.piece, found.outputs, found.parts, settings)
+    checked = plan_on_disk(found.piece, found.outputs, found.parts, settings)
 
     assert checked.ok, checked.problems
-    assert relative(root, checked.copies) == {
+    assert relative(root, checked.operations) == {
         "Drums/Sheets/Solo - Snare.pdf",
         "Drums/Audio/Solo.mp3",
         "Conductor/Sheets/Solo.pdf",
@@ -347,7 +355,7 @@ def test_check_reads_a_folder_of_pieces_inside_the_folder(tmp_path):
     files(current / "Percussion" / "Solo" / "Sheets", "Solo - Snare.pdf")
     (current / "Empty").mkdir()
 
-    result = check(current, settings)
+    result = check_on_disk(current, settings)
 
     assert [(piece.folder.name, piece.piece) for piece in result.pieces] == [
         ("Empty", ""),
@@ -363,20 +371,20 @@ def test_a_section_that_is_not_flat_gets_a_folder_per_piece(tmp_path):
     settings.sections[2].flat = False
     current = tmp_path / "Current"
     built(current / "March")
-    found = collect([current / "March"], settings)
+    found = collect_on_disk([current / "March"], settings)
 
-    checked = plan(found.piece, found.outputs, found.parts, settings)
+    checked = plan_on_disk(found.piece, found.outputs, found.parts, settings)
     execute(checked)
 
-    assert {path for path in relative(root, checked.copies) if path.startswith("Drums/")} == {
+    assert {path for path in relative(root, checked.operations) if path.startswith("Drums/")} == {
         "Drums/March/Sheets/March - Snare.pdf",
         "Drums/March/Audio/March - Snare.mp3",
         "Drums/March/Audio/March - Drums.mp3",
         "Drums/March/Audio/March.mp3",
     }
-    assert check(current, settings).ok
+    assert check_on_disk(current, settings).ok
     flat = files(root / "Drums" / "Sheets", "March - Snare.pdf")[0]
-    assert plan(found.piece, found.outputs, found.parts, settings).problems == [
+    assert plan_on_disk(found.piece, found.outputs, found.parts, settings).problems == [
         f"Drums: {flat} is no file X-Satz writes for 'March' there, rename or remove it"
     ]
 
@@ -391,9 +399,9 @@ def test_a_section_reads_another_part_when_the_piece_lacks_one(tmp_path):
         Missing("Trumpet 3", {"Trumpet 2": "Trumpet 1", "Trumpet 3": "Trumpet 2"}),
         Missing("Trumpet 2", {"Trumpet 3": "Trumpet 1"}),
     ]
-    found = collect(built(tmp_path / "out"), settings)
+    found = collect_on_disk(built(tmp_path / "out"), settings)
 
-    planned = plan(found.piece, found.outputs, found.parts, settings)
+    planned = plan_on_disk(found.piece, found.outputs, found.parts, settings)
 
     assert planned.ok
     assert planned.notes == [
@@ -405,25 +413,25 @@ def test_a_section_reads_another_part_when_the_piece_lacks_one(tmp_path):
         "Trumpet 3/Sheets/March - Trumpet 2.pdf",
         "Trumpet 3/Audio/March - Trumpet 2.mp3",
         "Trumpet 3/Audio/March - Brass.mp3",
-    } <= (relative(root, planned.copies))
+    } <= (relative(root, planned.operations))
     assert not any(
         "Trumpet 2.pdf" in path
-        for path in relative(root, planned.copies)
+        for path in relative(root, planned.operations)
         if path.startswith("Trumpet 2/")
     )
 
     files(root / "Trumpet 2" / "Sheets", "March - Trumpet 2.pdf")
-    assert plan(found.piece, found.outputs, found.parts, settings).problems == [
+    assert plan_on_disk(found.piece, found.outputs, found.parts, settings).problems == [
         f"Trumpet 2: {root / 'Trumpet 2' / 'Sheets' / 'March - Trumpet 2.pdf'} is no file "
         "X-Satz writes for 'March' there, rename or remove it"
     ]
     (root / "Trumpet 2" / "Sheets" / "March - Trumpet 2.pdf").unlink()
 
     with_third = [*found.parts, "Trumpet 3"]
-    assert not plan(found.piece, found.outputs, with_third, settings).notes
+    assert not plan_on_disk(found.piece, found.outputs, with_third, settings).notes
     only_one = [part for part in found.parts if part != "Trumpet 2"]
     outputs = [output for output in found.outputs if output.name != "Trumpet 2"]
-    assert plan(found.piece, outputs, only_one, settings).notes == [
+    assert plan_on_disk(found.piece, outputs, only_one, settings).notes == [
         "Trumpet 2 reads 'Trumpet 1', the piece has no 'Trumpet 3'",
         "Trumpet 3 reads 'Trumpet 1', the piece has no 'Trumpet 2'",
     ]
@@ -440,15 +448,21 @@ def test_the_mp3s_get_the_tags_of_the_settings_on_the_way(tmp_path):
     shutil.copy(DORICO_LIKE, tmp_path / "out" / "March.musicxml")
 
     def distribute():
-        found = collect([tmp_path / "out"], settings)
-        checked = plan(found.piece, found.outputs, found.parts, settings, musicxml=found.musicxml)
+        found = collect_on_disk([tmp_path / "out"], settings)
+        checked = plan_on_disk(
+            found.piece, found.outputs, found.parts, settings, musicxml=found.musicxml
+        )
         execute(checked)
-        return {copy.status for copy in checked.copies}
+        return {copy.status for copy in checked.operations}
 
     def statuses():
-        found = collect([tmp_path / "out"], settings)
-        checked = plan(found.piece, found.outputs, found.parts, settings, musicxml=found.musicxml)
-        return {copy.target.name: copy.status for copy in checked.copies if copy.section == "Drums"}
+        found = collect_on_disk([tmp_path / "out"], settings)
+        checked = plan_on_disk(
+            found.piece, found.outputs, found.parts, settings, musicxml=found.musicxml
+        )
+        return {
+            copy.target.name: copy.status for copy in checked.operations if copy.section == "Drums"
+        }
 
     def tags_of(path: Path) -> dict[str, str]:
         skipped = ("APIC:", "TXXX:X-Satz")
@@ -503,9 +517,9 @@ def test_the_mp3s_get_the_tags_of_the_settings_on_the_way(tmp_path):
 def test_a_cover_that_cannot_be_read_is_a_problem(tmp_path):
     settings = settings_in(tmp_path / "band")
     settings.tags = TagSettings(cover=tmp_path / "cover.gif")
-    found = collect(built(tmp_path / "out"), settings)
+    found = collect_on_disk(built(tmp_path / "out"), settings)
 
-    problems = plan(found.piece, found.outputs, found.parts, settings).problems
+    problems = plan_on_disk(found.piece, found.outputs, found.parts, settings).problems
 
     assert len(problems) == 1 and problems[0].startswith(f"the cover {tmp_path / 'cover.gif'}")
 
@@ -521,7 +535,7 @@ def test_check_lists_the_problems_of_every_piece_and_the_leftovers(tmp_path):
     files(root / "Drums" / "Sheets", "March - Snare.pdf")
     files(root / "Drums" / "Old Waltz" / "Video", "VID-1.mp4")
 
-    result = check(current, settings)
+    result = check_on_disk(current, settings)
 
     assert not result.ok
     assert [(piece.folder.name, piece.piece, piece.problems) for piece in result.pieces] == [
@@ -546,21 +560,24 @@ def test_a_missing_section_folder_is_a_problem(tmp_path):
     settings = settings_in(tmp_path / "band")
     settings.sections.append(Section("Tuba", tmp_path / "band" / "Tuba", ["Tuba"]))
 
-    assert plan("March", [], PARTS, settings).problems == [
+    assert plan_on_disk("March", [], PARTS, settings).problems == [
         f"Tuba: the folder {tmp_path / 'band' / 'Tuba'} does not exist"
     ]
 
 
 @pytest.mark.parametrize("piece", ["", "A/B", " March"])
 def test_a_piece_needs_a_name_that_can_stand_in_a_file_name(tmp_path, piece):
-    assert "cannot be the name of a piece" in plan(piece, [], [], settings_in(tmp_path)).problems[0]
+    assert (
+        "cannot be the name of a piece"
+        in plan_on_disk(piece, [], [], settings_in(tmp_path)).problems[0]
+    )
 
 
 def test_a_part_with_the_name_of_a_group_is_a_problem(tmp_path):
     settings = settings_in(tmp_path / "band")
     settings.sections[2].parts.append("Drums")
 
-    assert plan("March", [], ["Drums"], settings).problems == [
+    assert plan_on_disk("March", [], ["Drums"], settings).problems == [
         "the part 'Drums' has the name of a group, the score or the band"
     ]
 
@@ -571,17 +588,17 @@ def test_copies_are_new_then_unchanged_then_replaced(tmp_path):
     built(tmp_path / "out")
 
     def distribute():
-        found = collect([tmp_path / "out"], settings)
-        checked = plan(found.piece, found.outputs, found.parts, settings)
+        found = collect_on_disk([tmp_path / "out"], settings)
+        checked = plan_on_disk(found.piece, found.outputs, found.parts, settings)
         execute(checked)
-        return {copy.status for copy in checked.copies}
+        return {copy.status for copy in checked.operations}
 
     assert distribute() == {NEW}
     assert (root / "Drums" / "Sheets" / "March - Snare.pdf").read_text() == "March - Snare.pdf"
     assert distribute() == {UNCHANGED}
     (tmp_path / "out" / "March.mp3").write_text("louder", encoding="utf-8")
-    found = collect([tmp_path / "out"], settings)
-    copies = plan(found.piece, found.outputs, found.parts, settings).copies
+    found = collect_on_disk([tmp_path / "out"], settings)
+    copies = plan_on_disk(found.piece, found.outputs, found.parts, settings).operations
     band = {copy.section: copy.status for copy in copies if copy.target.name == "March.mp3"}
     assert band == dict.fromkeys(["Trumpet 1", "Trumpet 2", "Drums", "Conductor"], REPLACED)
     assert not [path for path in root.rglob("*") if path.name.startswith(".")]
@@ -590,9 +607,9 @@ def test_copies_are_new_then_unchanged_then_replaced(tmp_path):
 def test_a_plan_alone_writes_nothing(tmp_path):
     root = tmp_path / "band"
     settings = settings_in(root)
-    found = collect(built(tmp_path / "out"), settings)
+    found = collect_on_disk(built(tmp_path / "out"), settings)
 
-    assert plan(found.piece, found.outputs, found.parts, settings).copies
+    assert plan_on_disk(found.piece, found.outputs, found.parts, settings).operations
     assert not [path for path in root.rglob("*") if path.is_file()]
 
 
@@ -616,3 +633,127 @@ def test_the_results_of_the_build_commands_become_outputs(tmp_path):
         Output(GROUP_AUDIO, mp3, "Drums"),
         Output(GROUP_AUDIO, mid, "Drums"),
     ]
+
+
+def listed(*paths: str, keys: dict[str, str] | None = None, stamps=None) -> Listing:
+    """A listing of invented files and their folders, none of them on a disk.
+
+    A path ending in "/" is a folder. ``keys`` and ``stamps`` give the key and the
+    fingerprint of a file by its path.
+    """
+    keys, stamps = keys or {}, stamps or {}
+    entries = []
+    for path in paths:
+        folder = path.endswith("/")
+        pure = PurePath(path.rstrip("/"))
+        entries += [Entry(parent, folder=True) for parent in pure.parents if parent.name]
+        entries.append(Entry(pure, folder, key=keys.get(path), fingerprint=stamps.get(path)))
+    return Listing(entries)
+
+
+def pure_settings() -> DistributeSettings:
+    sections = [
+        Section("Trumpet 1", PurePath("band/Trumpet 1"), ["Trumpet 1"]),
+        Section("Drums", PurePath("band/Drums"), ["Snare"], flat=False),
+    ]
+    return DistributeSettings(sections, pdf_path="Sheets", audio_path="Audio")
+
+
+PURE_FILES = (
+    "out/March - Trumpet 1.pdf",
+    "out/March - Trumpet 1.mp3",
+    "out/March - Snare.pdf",
+    "out/March - Snare.mp3",
+)
+SECTIONS = ("band/Trumpet 1/", "band/Drums/")
+
+
+def statuses(settings: DistributeSettings, listing: Listing) -> dict[str, str]:
+    found = collect([PurePath("out")], settings, listing)
+    planned = plan(found.piece, found.outputs, found.parts, settings, listing)
+    assert not planned.problems
+    return {o.target.as_posix(): o.status for o in planned.operations}
+
+
+def test_a_plan_is_made_from_a_listing_alone():
+    settings = pure_settings()
+    listing = listed(*PURE_FILES, *SECTIONS)
+
+    found = collect([PurePath("out")], settings, listing)
+    planned = plan(found.piece, found.outputs, found.parts, settings, listing)
+
+    assert found.piece == "March" and not planned.problems
+    assert {(o.section, o.target.as_posix(), o.status) for o in planned.operations} == {
+        ("Trumpet 1", "band/Trumpet 1/Sheets/March - Trumpet 1.pdf", "new"),
+        ("Trumpet 1", "band/Trumpet 1/Audio/March - Trumpet 1.mp3", "new"),
+        ("Drums", "band/Drums/March/Sheets/March - Snare.pdf", "new"),
+        ("Drums", "band/Drums/March/Audio/March - Snare.mp3", "new"),
+    }
+
+
+def test_the_keys_of_the_listing_decide_whether_a_copy_is_unchanged():
+    settings = pure_settings()
+    source, target = "out/March - Snare.pdf", "band/Drums/March/Sheets/March - Snare.pdf"
+
+    def status(keys: dict[str, str]) -> str:
+        return statuses(settings, listed(*PURE_FILES, *SECTIONS, target, keys=keys))[target]
+
+    assert status({}) == ""
+    assert status({source: "a"}) == ""
+    assert status({source: "a", target: "a"}) == "unchanged"
+    assert status({source: "a", target: "b"}) == "replaced"
+
+
+def test_an_mp3_with_tags_is_unchanged_when_its_fingerprint_is_the_one_it_would_get():
+    settings = pure_settings()
+    settings.tags = TagSettings(album="Marches")
+    source, target = "out/March - Snare.mp3", "band/Drums/March/Audio/March - Snare.mp3"
+    right = fingerprint("sound", Track("March", part="Snare"), settings.tags, None)
+
+    def status(stamp: str | None) -> str:
+        keys, stamps = {source: "sound", target: "other"}, {target: stamp}
+        listing = listed(*PURE_FILES, *SECTIONS, target, keys=keys, stamps=stamps)
+        return statuses(settings, listing)[target]
+
+    assert status(right) == "unchanged"
+    assert status("1:other") == "replaced"
+    assert status(None) == "replaced"
+
+
+def test_a_plan_goes_through_json_and_back():
+    settings = pure_settings()
+    settings.tags = TagSettings(album="Marches", cover=Path("cover.png"))
+    listing = listed(*PURE_FILES, *SECTIONS)
+    found = collect([PurePath("out")], settings, listing)
+    planned = plan(found.piece, found.outputs, found.parts, settings, listing)
+    planned.notes.append("a note")
+    assert any(o.track == Track("March", part="Trumpet 1") for o in planned.operations)
+
+    data = json.loads(json.dumps(planned.to_dict()))
+
+    assert data["tags"]["cover"] == "cover.png"
+    assert data["operations"][0]["action"] == "copy"
+    assert Plan.from_dict(data) == planned
+
+
+def test_a_check_is_made_from_a_listing_alone():
+    settings = pure_settings()
+    listing = listed(
+        *(f"Current/March/{PurePath(path).name}" for path in PURE_FILES),
+        "Current/Empty/",
+        "band/Trumpet 1/Sheets/Polka - Trumpet 1.pdf",
+        "band/Drums/",
+    )
+
+    result = check(PurePath("Current"), settings, listing)
+
+    assert [(piece.folder.as_posix(), piece.piece) for piece in result.pieces] == [
+        ("Current/Empty", ""),
+        ("Current/March", "March"),
+    ]
+    assert [(left.name, left.path.as_posix()) for left in result.leftovers] == [
+        ("Polka", "band/Trumpet 1/Sheets/Polka - Trumpet 1.pdf")
+    ]
+    data = json.loads(json.dumps(result.to_dict()))
+    assert data["leftovers"][0]["path"] == "band/Trumpet 1/Sheets/Polka - Trumpet 1.pdf"
+    assert data["pieces"][1]["folder"] == "Current/March"

@@ -6,36 +6,30 @@ files of them. The files of a piece come from the results of render, parts and a
 from the names of files that exist already. Everything is checked before the first file is
 copied, and a single problem stops the whole distribution. A check of a whole folder of
 pieces lists what does not fit, to be put right by hand.
+
+``collect``, ``plan`` and ``check`` read nothing: they work on a listing of the files
+(ADR 0005), so that another application can plan a distribution of files it keeps
+elsewhere and carry it out itself. ``collect_on_disk``, ``plan_on_disk`` and
+``check_on_disk`` list the local disk for them, and ``execute`` carries out a plan there.
 """
 
 from __future__ import annotations
 
 import difflib
-import filecmp
 import os
 import re
 import shutil
 import xml.etree.ElementTree as ET
 import zipfile
-from dataclasses import dataclass, field, replace
-from pathlib import Path
+from dataclasses import asdict, dataclass, field, replace
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING
 
+from xsatz.files import COPY, Listing, Operation, list_local, with_keys
 from xsatz.groups import Group, matches
 from xsatz.parts import UNSAFE
-from xsatz.prepare import read_titles
-from xsatz.tags import (
-    ID3_HEADER,
-    Cover,
-    TagSettings,
-    Track,
-    content_key,
-    fingerprint,
-    load_cover,
-    read_fingerprint,
-    tag_size,
-    tagged,
-)
+from xsatz.prepare import Titles, read_titles
+from xsatz.tags import Cover, TagSettings, Track, fingerprint, load_cover, tagged
 from xsatz.xmlinfo import load
 
 if TYPE_CHECKING:
@@ -100,7 +94,7 @@ class Section:
     """A folder of the band and the files of a piece it gets."""
 
     name: str
-    folder: Path
+    folder: PurePath
     # Patterns on the part names, as fnmatch writes them, without regard to case.
     parts: list[str] = field(default_factory=list)
     files: frozenset[str] = DEFAULT_FILES
@@ -150,7 +144,7 @@ class Output:
     """A file of a piece."""
 
     kind: str
-    path: Path
+    path: PurePath
     # The part or the group the file belongs to.
     name: str = ""
     # The label of a variant, empty for the file itself.
@@ -169,26 +163,18 @@ class Collected:
     outputs: list[Output] = field(default_factory=list)
     parts: list[str] = field(default_factory=list)
     # Files that are never distributed: no PDF, MP3, MIDI or video, or hidden.
-    ignored: list[Path] = field(default_factory=list)
+    ignored: list[PurePath] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     # The MusicXML of the piece, named after it, in a folder given or in a folder of it.
-    musicxml: Path | None = None
-
-
-@dataclass
-class Copy:
-    section: str
-    source: Path
-    target: Path
-    status: str
-    # The tags of an MP3, None for a file that is copied as it is.
-    track: Track | None = None
+    musicxml: PurePath | None = None
 
 
 @dataclass
 class Plan:
+    """The copies of the files of a piece into the sections, and what stands against them."""
+
     piece: str
-    copies: list[Copy] = field(default_factory=list)
+    operations: list[Operation] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     # Sections that read another part than their own, because the piece lacks a part.
     notes: list[str] = field(default_factory=list)
@@ -199,12 +185,45 @@ class Plan:
     def ok(self) -> bool:
         return not self.problems
 
+    def to_dict(self) -> dict:
+        """The plan as plain values for JSON, paths as text.
+
+        The cover is left out, being a picture; ``from_dict`` takes it again.
+        """
+        tags = None
+        if self.tags is not None:
+            tags = {**asdict(self.tags), "cover": None}
+            if self.tags.cover is not None:
+                tags["cover"] = self.tags.cover.as_posix()
+        return {
+            "piece": self.piece,
+            "operations": [operation.to_dict() for operation in self.operations],
+            "problems": list(self.problems),
+            "notes": list(self.notes),
+            "tags": tags,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict, cover: Cover | None = None) -> Plan:
+        tags = data.get("tags")
+        if tags is not None:
+            path = tags.get("cover")
+            tags = TagSettings(**{**tags, "cover": Path(path) if path is not None else None})
+        return cls(
+            piece=data["piece"],
+            operations=[Operation.from_dict(operation) for operation in data["operations"]],
+            problems=list(data.get("problems", [])),
+            notes=list(data.get("notes", [])),
+            tags=tags,
+            cover=cover,
+        )
+
 
 @dataclass
 class PieceCheck:
     """A folder of a piece and what does not fit in it or in the sections."""
 
-    folder: Path
+    folder: PurePath
     piece: str
     problems: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -215,7 +234,7 @@ class Leftover:
     """A file in a section that belongs to none of the pieces checked."""
 
     section: str
-    path: Path
+    path: PurePath
     # The name of the piece as the file name gives it, and a checked piece that is written
     # alike, if there is one.
     name: str
@@ -230,6 +249,18 @@ class Check:
     @property
     def ok(self) -> bool:
         return not any(piece.problems for piece in self.pieces)
+
+    def to_dict(self) -> dict:
+        """The check as plain values for JSON, paths as text."""
+        return {
+            "pieces": [
+                {**asdict(piece), "folder": piece.folder.as_posix()} for piece in self.pieces
+            ],
+            "leftovers": [
+                {**asdict(leftover), "path": leftover.path.as_posix()}
+                for leftover in self.leftovers
+            ],
+        }
 
 
 def outputs_of_render(result: RenderResult) -> list[Output]:
@@ -252,8 +283,16 @@ def outputs_of_audio(result: AudioResult) -> list[Output]:
     return outputs
 
 
-def collect(
+def collect_on_disk(
     paths: list[str | Path], settings: DistributeSettings, piece: str | None = None
+) -> Collected:
+    """The files of a piece among ``paths`` on the local disk, see ``collect``."""
+    paths = [Path(path) for path in paths]
+    return collect(paths, settings, list_local(paths), piece)
+
+
+def collect(
+    paths: list[PurePath], settings: DistributeSettings, listing: Listing, piece: str | None = None
 ) -> Collected:
     """The files of a piece among ``paths``, files or folders whose files count.
 
@@ -264,16 +303,17 @@ def collect(
     ``<piece> - <name>`` with the score name or band name of the settings the same, with
     the name of a group a file of that group, else the file of a part. A label in brackets
     after the name of another file makes a variant of it. Without ``piece`` the name of the
-    piece is the one that most files start with.
+    piece is the one that most files start with. ``listing`` holds ``paths`` with all that
+    their folders hold.
     """
     collected = Collected(piece or "")
-    files: list[Path] = []
-    folders: list[Path] = []
-    for path in map(Path, paths):
-        if path.is_dir():
+    files: list[PurePath] = []
+    folders: list[PurePath] = []
+    for path in paths:
+        if listing.is_dir(path):
             folders.append(path)
-            files += _files_of(path, settings)
-        elif path.is_file():
+            files += _files_of(path, settings, listing)
+        elif listing.is_file(path):
             files.append(path)
         else:
             collected.problems.append(f"{path} does not exist")
@@ -293,7 +333,7 @@ def collect(
                 else "found no PDF, MP3, MIDI or video of a piece"
             )
             return collected
-    collected.musicxml = _musicxml_of(folders, collected.piece)
+    collected.musicxml = _musicxml_of(folders, collected.piece, listing)
     groups = {group.name for group in settings.groups}
     found = [(file, _recognise(file, collected.piece, settings, groups)) for file in candidates]
     known = {output.name for file, output in found if output and _variant_base(file.stem) is None}
@@ -314,22 +354,23 @@ def collect(
     return collected
 
 
-def _musicxml_of(folders: list[Path], piece: str) -> Path | None:
+def _musicxml_of(folders: list[PurePath], piece: str, listing: Listing) -> PurePath | None:
     """A MusicXML named after the piece in one of ``folders`` or in a folder inside one."""
     for folder in folders:
-        for inner in [folder, *sorted(path for path in folder.iterdir() if path.is_dir())]:
+        inside = [entry.path for entry in listing.inside(folder) if entry.folder]
+        for inner in [folder, *inside]:
             for suffix in (".musicxml", ".mxl", ".xml"):
-                if (inner / f"{piece}{suffix}").is_file():
+                if listing.is_file(inner / f"{piece}{suffix}"):
                     return inner / f"{piece}{suffix}"
     return None
 
 
-def _files_of(folder: Path, settings: DistributeSettings) -> list[Path]:
+def _files_of(folder: PurePath, settings: DistributeSettings, listing: Listing) -> list[PurePath]:
     folders = [folder]
     for inner in (settings.pdf_path, settings.audio_path, settings.video_path):
-        if inner and (folder / inner).is_dir() and folder / inner not in folders:
+        if inner and listing.is_dir(folder / inner) and folder / inner not in folders:
             folders.append(folder / inner)
-    return [file for each in folders for file in sorted(each.iterdir()) if file.is_file()]
+    return [e.path for each in folders for e in listing.inside(each) if not e.folder]
 
 
 def _piece_of(stems: list[str], folders: list[str]) -> str:
@@ -357,7 +398,7 @@ def _piece_of(stems: list[str], folders: list[str]) -> str:
 
 
 def _recognise(
-    file: Path, piece: str, settings: DistributeSettings, groups: set[str]
+    file: PurePath, piece: str, settings: DistributeSettings, groups: set[str]
 ) -> Output | None:
     suffix = file.suffix.lower().lstrip(".")
     pdf, video = suffix in PDF, suffix in VIDEOS
@@ -392,14 +433,16 @@ def target_name(
     return f"{stem} ({variant}).{suffix}" if variant else f"{stem}.{suffix}"
 
 
-def target_folder(settings: DistributeSettings, section: Section, piece: str, kind: str) -> Path:
+def target_folder(
+    settings: DistributeSettings, section: Section, piece: str, kind: str
+) -> PurePath:
     inner = {PDF: settings.pdf_path, AUDIO: settings.audio_path, VIDEOS: settings.video_path}
     path = inner[SUFFIXES[kind]]
     folder = section.folder if section.flat else section.folder / piece
     return folder / path if path else folder
 
 
-def plan(
+def plan_on_disk(
     piece: str,
     outputs: list[Output],
     parts: list[str],
@@ -407,17 +450,63 @@ def plan(
     compare: bool = True,
     musicxml: Path | None = None,
 ) -> Plan:
-    """Check the distribution of ``outputs``, the files of ``piece``, and plan it.
+    """``plan`` for files on the local disk, with the cover and the titles read from it.
+
+    The arranger lines and the copyright in the tags of the MP3s come from ``musicxml``, the
+    MusicXML of the piece, if there is one. Without ``compare`` the copies are not compared
+    with their targets and get no status, which saves reading every file when only the
+    problems count.
+    """
+    listing = list_local([*(output.path for output in outputs), *_section_folders(settings)])
+    problems: list[str] = []
+    titles = cover = None
+    tagging = compare and settings.tags is not None and any(o.suffix == "mp3" for o in outputs)
+    if tagging and settings.tags.cover is not None:
+        try:
+            cover = load_cover(settings.tags.cover)
+        except (OSError, ValueError, RuntimeError) as error:
+            problems.append(f"the cover {settings.tags.cover} cannot be read: {error}")
+    if tagging and musicxml is not None:
+        try:
+            titles = read_titles(load(musicxml))
+        except (OSError, ET.ParseError, zipfile.BadZipFile) as error:
+            problems.append(f"{musicxml} cannot be read for the tags: {error}")
+    result = plan(piece, outputs, parts, settings, listing, titles, cover)
+    if compare and not result.problems and not problems:
+        compared = [o.source for o in result.operations] + [o.target for o in result.operations]
+        result = plan(piece, outputs, parts, settings, with_keys(listing, compared), titles, cover)
+    result.problems[:0] = problems
+    return result
+
+
+def _section_folders(settings: DistributeSettings) -> list[Path]:
+    return [Path(section.folder) for section in settings.sections]
+
+
+def plan(
+    piece: str,
+    outputs: list[Output],
+    parts: list[str],
+    settings: DistributeSettings,
+    listing: Listing,
+    titles: Titles | None = None,
+    cover: Cover | None = None,
+) -> Plan:
+    """Check the distribution of ``outputs``, the files of ``piece``, and plan its copies.
 
     ``parts`` names every part of the piece, also those without a file among ``outputs``,
     so that their files in the sections count as files of the piece. Without outputs the
     plan only checks that every part has a section and that the files of the piece in the
-    sections are named as X-Satz names them, before anything is built. Without ``compare``
-    the copies are not compared with their targets and get no status, which saves reading
-    every file when only the problems count. The arranger lines and the copyright in the
-    tags of the MP3s come from ``musicxml``, the MusicXML of the piece, if there is one.
+    sections are named as X-Satz names them, before anything is built.
+
+    ``listing`` holds the outputs and every section folder with all it holds. A copy whose
+    target is not listed is new. Otherwise it is unchanged when the keys of source and
+    target are the same, an MP3 that gets tags when the fingerprint of the target is the one
+    ``titles`` and ``cover`` give it now, and else replaced. A copy whose source or target
+    has no key in the listing is not compared and gets no status. The arranger lines and the
+    copyright in the tags come from ``titles``, those of the MusicXML of the piece.
     """
-    result = Plan(piece, tags=settings.tags)
+    result = Plan(piece, tags=settings.tags, cover=cover)
     problems = result.problems
     if not settings.sections:
         problems.append("no sections are configured")
@@ -443,31 +532,20 @@ def plan(
     problems += _missing(outputs, played)
     problems += _twice(outputs)
     for output in outputs:
-        if not output.path.is_file():
+        if not listing.is_file(output.path):
             problems.append(f"{output.path} does not exist")
-    tagging = compare and settings.tags is not None and any(o.suffix == "mp3" for o in outputs)
     track = Track(piece)
-    if tagging and settings.tags.cover is not None:
-        try:
-            result.cover = load_cover(settings.tags.cover)
-        except (OSError, ValueError, RuntimeError) as error:
-            problems.append(f"the cover {settings.tags.cover} cannot be read: {error}")
-    if tagging and musicxml is not None:
-        try:
-            titles = read_titles(load(musicxml))
-        except (OSError, ET.ParseError, zipfile.BadZipFile) as error:
-            problems.append(f"{musicxml} cannot be read for the tags: {error}")
-        else:
-            arrangers = tuple(titles.lines[: titles.arranger_lines])
-            track = Track(piece, arrangers=arrangers, rights=titles.rights)
+    if titles is not None:
+        arrangers = tuple(titles.lines[: titles.arranger_lines])
+        track = Track(piece, arrangers=arrangers, rights=titles.rights)
     for section in settings.sections:
         note = _reads(section, parts, settings)[1]
         if note:
             result.notes.append(note)
-        if not section.folder.is_dir():
+        if not listing.is_dir(section.folder):
             problems.append(f"{section.name}: the folder {section.folder} does not exist")
             continue
-        problems += _misnamed(section, piece, parts, settings)
+        problems += _misnamed(section, piece, parts, settings, listing)
         for output in outputs:
             if output.name not in _names(section, output.kind, parts, settings):
                 continue
@@ -475,17 +553,18 @@ def plan(
                 settings, piece, output.kind, output.name, output.suffix, output.variant
             )
             tags = None
-            if tagging and output.suffix == "mp3":
+            if settings.tags is not None and output.suffix == "mp3":
                 tags = replace(track, part=output.name, variant=output.variant)
-            copy = Copy(section.name, output.path, target, "", tags)
-            if compare and not problems:
-                copy.status = _status(copy, result)
-            result.copies.append(copy)
+            copy = Operation(COPY, output.path, target, section.name, track=tags)
+            result.operations.append(copy)
+    if not problems:
+        for copy in result.operations:
+            copy.status = _status(copy, result, listing)
     return result
 
 
-def execute(plan: Plan) -> list[Copy]:
-    """Copy the files of a plan without problems and return the copies.
+def execute(plan: Plan) -> list[Operation]:
+    """Copy the files of a plan without problems on the local disk and return the copies.
 
     Every file is written under a temporary name next to its target and then renamed in
     one step, so that a program that syncs the folder never reads half a file. An MP3 gets
@@ -494,22 +573,27 @@ def execute(plan: Plan) -> list[Copy]:
     """
     if plan.problems:
         raise ValueError(f"the distribution of {plan.piece!r} has problems")
-    for copy in plan.copies:
+    for copy in plan.operations:
         if copy.status == UNCHANGED:
             continue
-        copy.target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = copy.target.with_name(f".{copy.target.name}.xsatz")
+        source, target = Path(copy.source), Path(copy.target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(f".{target.name}.xsatz")
         if copy.track is not None and plan.tags is not None:
-            temporary.write_bytes(
-                tagged(copy.source.read_bytes(), copy.track, plan.tags, plan.cover)
-            )
+            temporary.write_bytes(tagged(source.read_bytes(), copy.track, plan.tags, plan.cover))
         else:
-            shutil.copyfile(copy.source, temporary)
-        os.replace(temporary, copy.target)
-    return plan.copies
+            shutil.copyfile(source, temporary)
+        os.replace(temporary, target)
+    return plan.operations
 
 
-def check(folder: str | Path, settings: DistributeSettings) -> Check:
+def check_on_disk(folder: str | Path, settings: DistributeSettings) -> Check:
+    """``check`` of ``folder`` on the local disk."""
+    folder = Path(folder)
+    return check(folder, settings, list_local([folder, *_section_folders(settings)]))
+
+
+def check(folder: PurePath, settings: DistributeSettings, listing: Listing) -> Check:
     """Check every piece in ``folder`` and list the files in the sections of no such piece.
 
     Every subfolder of ``folder`` is the folder of a piece and is checked as a distribution
@@ -517,25 +601,27 @@ def check(folder: str | Path, settings: DistributeSettings) -> Check:
     piece of its own but with folders inside holds pieces itself, such as the pieces of the
     percussion alone gathered in one folder. Files in the sections that
     belong to none of these pieces are listed with the piece their name gives, and with a
-    checked piece written alike, which is most likely the same piece misspelt.
+    checked piece written alike, which is most likely the same piece misspelt. ``listing``
+    holds ``folder`` and every section folder with all they hold. The copies are not
+    compared.
     """
     result = Check()
     names: list[str] = []
-    for piece_folder in _piece_folders(Path(folder), settings):
-        found = collect([piece_folder], settings)
+    for piece_folder in _piece_folders(folder, settings, listing):
+        found = collect([piece_folder], settings, listing)
         checked = PieceCheck(piece_folder, found.piece, list(found.problems))
         if found.piece:
             names.append(found.piece)
-            planned = plan(found.piece, found.outputs, found.parts, settings, compare=False)
+            planned = plan(found.piece, found.outputs, found.parts, settings, listing)
             checked.problems += planned.problems
             checked.notes = planned.notes
         result.pieces.append(checked)
     folders = names + [piece.folder.name for piece in result.pieces if not piece.piece]
     for section in settings.sections:
-        if not section.folder.is_dir():
+        if not listing.is_dir(section.folder):
             continue
         inner = {settings.pdf_path, settings.audio_path, settings.video_path}
-        for file in files_below(section.folder):
+        for file in files_below(listing, section.folder):
             if any(of_piece(file, section.folder, name) for name in names):
                 continue
             between = file.relative_to(section.folder).parts[:-1]
@@ -547,29 +633,33 @@ def check(folder: str | Path, settings: DistributeSettings) -> Check:
     return result
 
 
-def _piece_folders(folder: Path, settings: DistributeSettings) -> list[Path]:
+def _piece_folders(
+    folder: PurePath, settings: DistributeSettings, listing: Listing
+) -> list[PurePath]:
     found = []
-    for inner in _folders_in(folder):
-        own = any(_distributable(file.name) for file in _files_of(inner, settings))
-        found += [inner] if own or not _folders_in(inner) else _folders_in(inner)
+    for inner in _folders_in(folder, listing):
+        own = any(_distributable(file.name) for file in _files_of(inner, settings, listing))
+        inside = _folders_in(inner, listing)
+        found += [inner] if own or not inside else inside
     return found
 
 
-def _folders_in(folder: Path) -> list[Path]:
-    return sorted(path for path in folder.iterdir() if path.is_dir() and path.name[0] != ".")
+def _folders_in(folder: PurePath, listing: Listing) -> list[PurePath]:
+    return [e.path for e in listing.inside(folder) if e.folder and not e.path.name.startswith(".")]
 
 
-def files_below(folder: Path) -> list[Path]:
+def files_below(listing: Listing, folder: PurePath) -> list[PurePath]:
     """The PDFs, MP3s, MIDIs and videos in ``folder`` and below, hidden ones left out."""
     found = []
-    for top, folders, files in os.walk(folder):
-        folders[:] = sorted(name for name in folders if not name.startswith("."))
-        found += [Path(top) / name for name in sorted(files) if _distributable(name)]
+    inside = listing.inside(folder)
+    found += [e.path for e in inside if not e.folder and _distributable(e.path.name)]
+    for inner in _folders_in(folder, listing):
+        found += files_below(listing, inner)
     return found
 
 
 def _distributable(name: str) -> bool:
-    suffix = Path(name).suffix.lower().lstrip(".")
+    suffix = PurePath(name).suffix.lower().lstrip(".")
     return not name.startswith(".") and suffix in PDF + AUDIO + VIDEOS
 
 
@@ -639,7 +729,7 @@ def _names(
 
 
 def _misnamed(
-    section: Section, piece: str, parts: list[str], settings: DistributeSettings
+    section: Section, piece: str, parts: list[str], settings: DistributeSettings, listing: Listing
 ) -> list[str]:
     """Files of the piece in the section and below that X-Satz would not write there.
 
@@ -647,14 +737,14 @@ def _misnamed(
     piece is one of the piece, whatever its own name, such as a video in an old folder of
     the piece.
     """
-    expected: dict[Path, set[str]] = {}
+    expected: dict[PurePath, set[str]] = {}
     for kind in KINDS:
         names = expected.setdefault(target_folder(settings, section, piece, kind), set())
         for name in _names(section, kind, parts, settings):
             for suffix in SUFFIXES[kind]:
                 names.add(target_name(settings, piece, kind, name, suffix))
     problems = []
-    for file in files_below(section.folder):
+    for file in files_below(listing, section.folder):
         if not of_piece(file, section.folder, piece):
             continue
         names = expected.get(file.parent, set())
@@ -675,7 +765,7 @@ def _variant_base(stem: str) -> str | None:
     return match["base"]
 
 
-def of_piece(file: Path, section_folder: Path, piece: str) -> bool:
+def of_piece(file: PurePath, section_folder: PurePath, piece: str) -> bool:
     """Whether ``file`` or a folder between the section and it is named after the piece."""
     between = file.relative_to(section_folder).parts
     return any(_belongs(name, piece) for name in between)
@@ -719,22 +809,16 @@ def _twice(outputs: list[Output]) -> list[str]:
     return problems
 
 
-def _status(copy: Copy, plan: Plan) -> str:
-    if not copy.target.exists():
+def _status(copy: Operation, plan: Plan, listing: Listing) -> str:
+    target = listing.get(copy.target)
+    if target is None:
         return NEW
+    source = listing.get(copy.source)
+    if source is None or source.key is None or target.key is None:
+        return ""
     if copy.track is not None and plan.tags is not None:
-        source = content_key(copy.source.read_bytes())
-        wanted = fingerprint(source, copy.track, plan.tags, plan.cover)
-        same = _fingerprint_of(copy.target) == wanted
+        wanted = fingerprint(source.key, copy.track, plan.tags, plan.cover)
+        same = target.fingerprint == wanted
     else:
-        same = filecmp.cmp(copy.source, copy.target, shallow=False)
+        same = source.key == target.key
     return UNCHANGED if same else REPLACED
-
-
-def _fingerprint_of(path: Path) -> str | None:
-    # Only the tag at the start is read, the audio of a copy says nothing the fingerprint
-    # does not already say.
-    with path.open("rb") as file:
-        header = file.read(ID3_HEADER)
-        size = tag_size(header)
-        return read_fingerprint(header + file.read(size - ID3_HEADER)) if size else None
