@@ -55,19 +55,27 @@ rev in `.pre-commit-config.yaml`; change both together.
   Before the pull request, commit everything and merge the newest `origin/main` into the
   branch, since other sessions merge in between. When the merge brings changes to files of
   the branch, read their diff with `git diff HEAD...origin/main`, not only its stat.
-- The description of a pull request states the result of every stage of the gate and the
-  commit it ran on. The CI has no MuseScore, so the local run is the only evidence for the
-  stage `render`.
+- After that merge and before the pull request, a code review reads the diff against
+  `origin/main`: `/code-review` or a reviewer agent, never the session that wrote the
+  change. It reports every finding on its own with its severity, the file and line, the
+  failure it causes and a suggested fix. Every finding is fixed, answered or named as left
+  open.
+- The description of a pull request states the result of every stage of the gate, the
+  commit it ran on and the result of the review. The CI has no MuseScore, so the local run
+  is the only evidence for the stage `render`.
 - Use a worktree of your own when other sessions share the checkout, and never touch their
   uncommitted changes. Read `git status` before every `git add` and stage your own files
   one by one, never with `git add -A` or `git add .`.
-- Clean up as soon as the pull request is merged: delete the branch locally and on
-  `origin` (`gh pr merge --merge --delete-branch`), remove your worktree and delete the
-  output of your own trial runs. Nothing of the work is left for the maintainer to clean up.
+- Clean up as soon as the pull request is merged or the work is dropped: delete the branch
+  locally and on `origin` (`gh pr merge --merge --delete-branch`), remove your worktree and
+  delete the output of your own trial runs. Nothing of the work is left for the maintainer
+  to clean up.
 - Write commit messages as one English sentence in the imperative, subject at most 72
   characters, for example `Match the page margins of Dorico`. One commit per coherent change.
 - Give new code tests (`pytest`). Look at the pages before and after every style or
-  preprocessing change.
+  preprocessing change and show them in the summary of the work. A pull request shows only
+  pages of the test fixtures, since pages of the band's scores must not be published
+  ([ADR 0003](docs/adr/0003-public-repository-without-protected-or-personal-data.md)).
 - Invent nothing: no measurements, figures or data that were not collected. What was not
   measured is called "not collected". Claim nothing you have not seen: a green gate is no
   acceptance.
