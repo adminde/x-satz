@@ -62,10 +62,25 @@ def midi(division: int, tempi: list[tuple[int, int]]) -> bytes:
     return header + b"MTrk" + struct.pack(">I", len(events)) + events
 
 
+def words(text: str) -> str:
+    return f"<direction><direction-type><words>{text}</words></direction-type></direction>"
+
+
 def test_only_rehearsal_marks_with_a_title_are_chapters():
     root = score(mark("1", "Intro"), "", mark("3"), mark("4", "Song"))
 
     assert titled_marks(root) == [(0, "Intro"), (3, "Song")]
+
+
+def test_only_the_words_beside_the_mark_make_the_title():
+    tempo = (
+        "<direction><direction-type><words>Allegro</words></direction-type>"
+        "<direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>120</per-minute>"
+        "</metronome></direction-type></direction>"
+    )
+    root = score(mark("1", "Song") + tempo + words("cresc."), words("Solo") + mark("2"))
+
+    assert titled_marks(root) == [(0, "Song")]
 
 
 def test_repeats_and_jumps_are_found():
@@ -89,16 +104,68 @@ def test_the_tempo_map_turns_quarters_into_milliseconds():
 def test_chapters_start_at_the_marks_and_the_first_at_the_beginning():
     root = score("", mark("2", "Intro"), "", mark("4", "Song"))
 
-    found = chapters(root, midi(96, [(0, 500_000)]))
+    found = chapters(titled_marks(root), root, midi(96, [(0, 500_000)]))
 
     assert found == [Chapter("Intro", 0, 6000), Chapter("Song", 6000, 8000)]
 
 
+def test_an_empty_bar_lasts_as_long_as_its_time_signature():
+    root = score("", "")
+    second = root.find("part/measure[2]")
+    second.remove(second.find("note"))
+    second.insert(
+        0,
+        ET.fromstring(
+            "<attributes><time><beats>3</beats><beat-type>4</beat-type></time></attributes>"
+        ),
+    )
+
+    assert bar_starts(root) == [Fraction(0), Fraction(4), Fraction(7)]
+
+
+def test_tempo_changes_are_found_among_other_events_in_every_track():
+    first = (
+        delta(0)
+        + b"\xff\x03\x04Horn"  # a meta event
+        + delta(0)
+        + b"\xf0\x03\x7e\x7f\xf7"  # a system exclusive event
+        + delta(0)
+        + b"\xc0\x38"  # a program change has one data byte
+        + delta(0)
+        + b"\x90\x3c\x50"
+        + delta(48)
+        + b"\x3e\x64"  # running status
+        + delta(48)
+        + b"\x80\x3c\x00"
+        + delta(0)
+        + b"\xff\x2f\x00"
+    )
+    second = (
+        delta(0)
+        + b"\xff\x51\x03"
+        + (500_000).to_bytes(3, "big")
+        + delta(192)
+        + b"\xff\x51\x03"
+        + (250_000).to_bytes(3, "big")
+        + delta(0)
+        + b"\xff\x2f\x00"
+    )
+    data = b"MThd" + struct.pack(">IHHH", 6, 1, 2, 96)
+    for track in (first, second):
+        data += b"MTrk" + struct.pack(">I", len(track)) + track
+
+    division, changes = tempo_map(data)
+
+    assert (division, changes) == (96, [(0, 500_000), (192, 250_000)])
+    assert milliseconds(Fraction(4), division, changes) == 1500
+
+
 def test_music_without_titles_or_with_repeats_gets_no_chapters():
     plain = midi(96, [(0, 500_000)])
-    assert chapters(score(mark("1"), ""), plain) == []
+    untitled = score(mark("1"), "")
+    assert chapters(titled_marks(untitled), untitled, plain) == []
     repeated = score(mark("1", "A"), '<barline><repeat direction="backward"/></barline>')
-    assert chapters(repeated, plain) == []
+    assert chapters(titled_marks(repeated), repeated, plain) == []
 
 
 def test_chapters_are_written_as_a_table_of_contents_and_chapter_frames():

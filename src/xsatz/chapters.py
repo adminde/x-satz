@@ -38,21 +38,28 @@ class Chapter:
 def titled_marks(root: ET.Element) -> list[tuple[int, str]]:
     """The index of every bar with a rehearsal mark and a section title, and the title.
 
-    The title is the text of the words in the bar of the mark, in the first part that has
-    the mark. A rehearsal mark without words is a mark to count bars by, not a section.
+    ``root`` is the MusicXML as Dorico exports it, before ``xsatz.prepare`` splits its
+    directions. Dorico writes a section title in the same direction as its rehearsal mark,
+    so only the words of that direction make the title. Other texts in the bar, such as a
+    tempo text or "Solo", do not. A rehearsal mark without words is a mark to count bars by,
+    not a section.
     """
     marks: dict[int, str] = {}
     for part in root.findall("part"):
         for index, measure in enumerate(part.findall("measure")):
-            if index in marks or measure.find("direction/direction-type/rehearsal") is None:
+            if index in marks:
                 continue
-            words = [
-                w.text.strip()
-                for w in measure.findall("direction/direction-type/words")
-                if w.text and w.text.strip()
-            ]
-            if words:
-                marks[index] = " ".join(words)
+            for direction in measure.findall("direction"):
+                if direction.find("direction-type/rehearsal") is None:
+                    continue
+                words = [
+                    w.text.strip()
+                    for w in direction.findall("direction-type/words")
+                    if w.text and w.text.strip()
+                ]
+                if words:
+                    marks[index] = " ".join(words)
+                    break
     return sorted(marks.items())
 
 
@@ -152,14 +159,14 @@ def milliseconds(quarters: Fraction, division: int, changes: list[tuple[int, int
     return round(micros / 1000)
 
 
-def chapters(root: ET.Element, midi: bytes) -> list[Chapter]:
-    """The chapters of the music of ``root``, a sounding copy, as MuseScore plays it in ``midi``.
+def chapters(marks: list[tuple[int, str]], root: ET.Element, midi: bytes) -> list[Chapter]:
+    """The chapters at ``marks`` in ``root``, a sounding copy, as MuseScore plays it in ``midi``.
 
-    A chapter starts at every titled rehearsal mark and ends at the next one or at the end of
-    the music. The first chapter starts at the beginning, so that it holds the count-in and
-    any bars before its mark. Music that repeats or jumps gets no chapters.
+    ``marks`` are bar indices of ``root`` with their titles. A chapter starts at every mark
+    and ends at the next one or at the end of the music. The first chapter starts at the
+    beginning, so that it holds the count-in and any bars before its mark. Music that
+    repeats or jumps gets no chapters. Raises ValueError for a MIDI file without quarters.
     """
-    marks = titled_marks(root)
     if not marks or repeats(root):
         return []
     starts = bar_starts(root)

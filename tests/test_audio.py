@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from mutagen.id3 import ID3
 
 from xsatz import musescore
 from xsatz.audio import render_audio, scale_velocities, track_count, wav_peak
@@ -138,6 +139,17 @@ def test_render_audio_writes_an_mp3_of_the_band_and_one_per_part(tmp_path, fake_
     # MuseScore reads the sounding copy with its count-in, the original stays as it was.
     assert fake_musescore["musicxml"][0].find(f"part[@id='{COUNT_IN_ID}']") is not None
     assert DORICO_LIKE.read_bytes() == before
+
+
+def test_every_mp3_gets_the_chapters_of_the_titled_rehearsal_marks(tmp_path, fake_musescore):
+    res = render_audio(DORICO_LIKE, tmp_path, AudioSettings(count_in=CountIn()))
+
+    # The fixture names its first section "Intro". The first chapter holds the count-in.
+    assert [(c.title, c.start_ms) for c in res.chapters] == [("Intro", 0)]
+    assert res.chapters[0].end_ms > 0
+    for mp3 in [res.full, *(p.mp3 for p in res.practice)]:
+        (chapter,) = ID3(mp3).getall("CHAP")
+        assert str(chapter.sub_frames["TIT2"]) == "Intro"
 
 
 def test_render_audio_plays_the_score_as_written_by_default(tmp_path, fake_musescore):
