@@ -1,8 +1,9 @@
+import tomllib
 from pathlib import Path
 
 import pytest
 
-from xsatz.config import Settings, read_settings
+from xsatz.config import Settings, read_settings, settings_from_dict
 from xsatz.distribute import DEFAULT_FILES, DistributeSettings, Group, Missing, Section
 from xsatz.sounds import AudioSettings, CountIn, PartSound, Sound
 from xsatz.tags import TagSettings
@@ -36,6 +37,43 @@ def test_unknown_sections_keys_and_broken_toml_are_errors(tmp_path, content):
 
     with pytest.raises(ValueError, match="x-satz.conf"):
         read_settings(conf)
+
+
+def test_a_dict_gives_the_same_settings_as_the_file(tmp_path):
+    data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    data["theme"] = {"logo_path": "design/logo.svg", "color": "#711611"}
+
+    settings = settings_from_dict(data, tmp_path)
+
+    conf = tmp_path / "x-satz.conf"
+    conf.write_text(
+        EXAMPLE.read_text(encoding="utf-8").replace(
+            "[theme]", '[theme]\nlogo_path = "design/logo.svg"\ncolor = "#711611"', 1
+        ),
+        encoding="utf-8",
+    )
+    assert settings == read_settings(conf)
+    assert settings.logo == tmp_path / "design" / "logo.svg"
+
+
+def test_an_empty_dict_gives_empty_settings(tmp_path):
+    assert settings_from_dict({}, tmp_path) == Settings()
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ([], "the settings must be a table"),
+        ({"brand": {}}, r"unknown section \[brand\]"),
+        ({"theme": {"logos": "a.svg"}}, "unknown key 'logos' in \\[theme\\]"),
+        ({"output": {"midi": "yes"}}, r"\[output\] midi must be true or false"),
+        ({"audio": {"reverb": 2}}, r"\[audio\] reverb must be from 0 to 1"),
+    ],
+)
+def test_wrong_dicts_are_errors_without_a_file_name(tmp_path, data, message):
+    with pytest.raises(ValueError, match=f"^{message}") as error:
+        settings_from_dict(data, tmp_path)
+    assert "x-satz.conf" not in str(error.value)
 
 
 def test_example_file_is_valid_and_leaves_the_theme_to_the_user():
