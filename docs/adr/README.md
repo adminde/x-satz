@@ -26,9 +26,14 @@ of the record whose decision they support.
    justifies, or into an earlier one.
 4. The maintainer decides: **Accepted** or **Rejected**. An accepted record gets the date of
    its acceptance. Rejected records stay in place.
-5. Accepted records are not changed in substance. If the decision changes, a new record
-   supersedes the old one, whose status becomes "Superseded by [ADR NNNN](…)". Fixing typos
-   and broken links is fine.
+5. Once a record is part of `main`, its content changes only when the maintainer explicitly
+   approves it, and only to refine or extend its decision. Update the text so that it states
+   the decision in force, set `Amended:` below `Date:` to the day of the change and add an
+   entry to the section "Amendments" at the end of the record: the date, what changed, why,
+   and that the maintainer approved it. Fixing typos and broken links needs neither approval
+   nor entry.
+6. When a decision is reversed or replaced, a new record supersedes the old one, whose status
+   becomes "Superseded by [ADR NNNN](…)".
 
 ## Index
 

@@ -88,7 +88,9 @@ rev in `.pre-commit-config.yaml`; change both together.
 - Adding, removing or raising a dependency, an external program or a pinned version (Ruff,
   actions, pre-commit hooks).
 - Adding an asset to `libs/`.
-- Anything that contradicts an ADR. A changed decision gets a new record.
+- Anything that contradicts an ADR. A reversed or replaced decision gets a new record, a
+  refined or extended one an amendment that the maintainer approves
+  ([ADR 0001](docs/adr/0001-record-architecture-decisions.md)).
 
 ### Never
 

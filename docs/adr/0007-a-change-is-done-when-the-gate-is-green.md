@@ -1,6 +1,7 @@
 # 0007. A change is done when the gate is green
 
 Date: 2026-11-07
+Amended: 2026-12-21
 
 ## Status
 
@@ -54,3 +55,9 @@ Changing a check means changing `.pre-commit-config.yaml`, the tests or
 `tools/gates/check.py`. A new rule that a check enforces needs a record. The CI stays
 without MuseScore for now. Installing it there would turn the render stage green in the CI
 as well.
+
+## Amendments
+
+- 2026-12-21: The gate is called `tools/gates/check.py` instead of `tools/gates/verify.py`,
+  because the maintainer prefers that name for the one check before every push. The stages,
+  the exit codes and the rules around the gate are unchanged. Approved by the maintainer.
