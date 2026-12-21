@@ -26,14 +26,16 @@ python -m venv .venv              # once per clone
 python -m pip install -e ".[dev]" # package in editable mode plus development tools
 pre-commit install                # once per clone: hooks for commit and push
 xsatz doctor                      # is MuseScore 4 found? (otherwise set MSCORE)
-python tools/gates/verify.py      # the gate: pre-commit, pytest, render. 0 green, 1 red, 2 environment error
+python tools/gates/check.py       # the gate: pre-commit, pytest, render. 0 green, 1 red, 2 environment error
 python -m pytest                  # tests alone
 ```
 
 All commands run inside the activated virtual environment. The commit hook runs the file
 checks and Ruff, the push hook runs the whole gate, and the CI (`.github/workflows/ci.yml`)
 runs the same gate on Linux and Windows ([ADR 0007](docs/adr/0007-a-change-is-done-when-the-gate-is-green.md)).
-The CI has no MuseScore, so the stage `render` is "not checked" there.
+The CI runs on every push to `main`, on every pull request and every new push to it, and
+when started by hand, never on a push to a branch without a pull request. The CI has no
+MuseScore, so the stage `render` is "not checked" there.
 
 Dependencies are declared in `pyproject.toml`: runtime ones under `dependencies`, development
 tools under the `dev` extra. Ruff is pinned there to the same version as the `ruff-pre-commit`
@@ -45,17 +47,35 @@ rev in `.pre-commit-config.yaml`; change both together.
   ([ADR 0002](docs/adr/0002-english-as-the-only-repository-language.md)).
 - Present a short plan first and wait for the OK. Ask when a source contradicts the task
   instead of deviating silently.
-- Run `python tools/gates/verify.py` before every push. A change is done only when the gate
+- Run `python tools/gates/check.py` before every push. A change is done only when the gate
   is green. Say which stages ran, which were red and which were not checked.
 - Work on `feature/<name>`, `fix/<name>` or `chore/<name>` and bring it into `main` only
   through a pull request, merged as a merge commit while the gate of its newest commit is
   green ([ADR 0007](docs/adr/0007-a-change-is-done-when-the-gate-is-green.md)).
-- Read `git status` before every `git add` and stage your own files one by one, never with
-  `git add -A` or `git add .`.
+  Before the pull request, commit everything and merge the newest `origin/main` into the
+  branch, since other sessions merge in between. When the merge brings changes to files of
+  the branch, read their diff with `git diff HEAD...origin/main`, not only its stat.
+- After that merge and before the pull request, a code review reads the diff against
+  `origin/main`: `/code-review` or a reviewer agent, never the session that wrote the
+  change. It reports every finding on its own with its severity, the file and line, the
+  failure it causes and a suggested fix. Every finding is fixed, answered or named as left
+  open.
+- The description of a pull request states the result of every stage of the gate, the
+  commit it ran on and the result of the review. The CI has no MuseScore, so the local run
+  is the only evidence for the stage `render`.
+- Use a worktree of your own when other sessions share the checkout, and never touch their
+  uncommitted changes. Read `git status` before every `git add` and stage your own files
+  one by one, never with `git add -A` or `git add .`.
+- Clean up as soon as the pull request is merged or the work is dropped: delete the branch
+  locally and on `origin` (`gh pr merge --merge --delete-branch`), remove your worktree and
+  delete the output of your own trial runs. Nothing of the work is left for the maintainer
+  to clean up.
 - Write commit messages as one English sentence in the imperative, subject at most 72
   characters, for example `Match the page margins of Dorico`. One commit per coherent change.
 - Give new code tests (`pytest`). Look at the pages before and after every style or
-  preprocessing change.
+  preprocessing change and show them in the summary of the work. A pull request shows only
+  pages of the test fixtures, since pages of the band's scores must not be published
+  ([ADR 0003](docs/adr/0003-public-repository-without-protected-or-personal-data.md)).
 - Invent nothing: no measurements, figures or data that were not collected. What was not
   measured is called "not collected". Claim nothing you have not seen: a green gate is no
   acceptance.
@@ -68,7 +88,9 @@ rev in `.pre-commit-config.yaml`; change both together.
 - Adding, removing or raising a dependency, an external program or a pinned version (Ruff,
   actions, pre-commit hooks).
 - Adding an asset to `libs/`.
-- Anything that contradicts an ADR. A changed decision gets a new record.
+- Anything that contradicts an ADR. A reversed or replaced decision gets a new record, a
+  refined or extended one an amendment that the maintainer approves
+  ([ADR 0001](docs/adr/0001-record-architecture-decisions.md)).
 
 ### Never
 
@@ -162,7 +184,7 @@ src/xsatz/
   tags.py       # tags of the MP3s that are distributed, with mutagen (ADR 0011)
   styles/       # score.mss and part.mss, the styles shipped with the package
 tests/          # pytest, fixtures: entchen.musicxml (public domain), dorico_like.musicxml (self-made)
-tools/gates/    # the gate, verify.py
+tools/gates/    # the gate, check.py
 docs/adr/       # architecture decision records
 libs/           # third-party assets (fonts), unmodified, with licence, listed in libs/README.md
 ```

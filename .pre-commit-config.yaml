@@ -59,8 +59,8 @@ repos:
   - repo: local
     hooks:
       - id: gate
-        name: gate (tools/gates/verify.py)
-        entry: python tools/gates/verify.py
+        name: gate (tools/gates/check.py)
+        entry: python tools/gates/check.py
         language: system
         pass_filenames: false
         always_run: true

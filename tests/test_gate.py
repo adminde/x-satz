@@ -3,12 +3,12 @@ from pathlib import Path
 
 import pytest
 
-GATE = Path(__file__).parents[1] / "tools" / "gates" / "verify.py"
+GATE = Path(__file__).parents[1] / "tools" / "gates" / "check.py"
 
 
 @pytest.fixture(scope="module")
 def gate():
-    spec = importlib.util.spec_from_file_location("verify", GATE)
+    spec = importlib.util.spec_from_file_location("check", GATE)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
