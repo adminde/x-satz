@@ -38,7 +38,7 @@ of the record whose decision they support.
 | [0002](0002-english-as-the-only-repository-language.md) | English as the only repository language | Accepted |
 | [0003](0003-public-repository-without-protected-or-personal-data.md) | The public repository holds no protected or personal data | Accepted |
 | [0004](0004-third-party-assets-in-libs.md) | Third-party assets live unmodified in libs/ | Accepted |
-| [0005](0005-package-independent-of-locations.md) | The package is independent of locations | Accepted |
+| [0005](0005-package-independent-of-locations.md) | The package runs standalone and as a library, independent of locations | Accepted |
 | [0006](0006-pip-ruff-pre-commit-and-github-actions.md) | pip, Ruff, pre-commit and GitHub Actions | Accepted |
 | [0007](0007-a-change-is-done-when-the-gate-is-green.md) | A change is done when the gate is green | Accepted |
 | [0008](0008-musescore-4-and-the-stages-around-it.md) | MuseScore 4 engraves, X-Satz works in stages around it | Accepted |

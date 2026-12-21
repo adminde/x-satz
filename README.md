@@ -310,6 +310,10 @@ Sonatina Symphonic Orchestra (Creative Commons Sampling Plus 1.0).
 An unknown section or key in `x-satz.conf` stops X-Satz with an error, so a typo does not go
 unnoticed.
 
+An application that uses X-Satz as a library and keeps its settings elsewhere passes the same
+tables as nested dicts to `xsatz.config.settings_from_dict(data, path)`. It gets the same
+checks, and relative paths count from `path`.
+
 Titles and credits come from the MusicXML of the piece itself.
 
 ## Contributing

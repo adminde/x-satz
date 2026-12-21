@@ -1,7 +1,9 @@
-"""Settings file for the command line (ADR 0003).
+"""Settings of the command line and of applications that use X-Satz (ADR 0003, ADR 0005).
 
 The command line reads ``x-satz.conf``, written in TOML, from the directory it is started
-in. The API never reads files on its own, it takes every value as an argument (ADR 0005).
+in. An application that keeps its settings elsewhere passes the same tables as a dict to
+``settings_from_dict``. The rest of the API never reads settings on its own, it takes every
+value as an argument.
 """
 
 from __future__ import annotations
@@ -60,50 +62,63 @@ class Settings:
 def read_settings(path: str | Path) -> Settings:
     """The settings in ``path``, or empty settings when the file does not exist.
 
-    A relative logo path counts from the folder of the file, so the file works no matter
-    where ``xsatz`` is started. Raises ValueError for a file that is no valid TOML or holds
-    unknown sections, keys or values.
+    Relative paths count from the folder of the file, so the file works no matter where
+    ``xsatz`` is started. Raises ValueError, naming the file, for a file that is no valid
+    TOML or holds unknown sections, keys or values.
     """
     path = Path(path)
     if not path.is_file():
         return Settings()
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except tomllib.TOMLDecodeError as exc:
+        return settings_from_dict(data, path.parent)
+    except (tomllib.TOMLDecodeError, ValueError) as exc:
         raise ValueError(f"{path}: {exc}") from exc
+
+
+def settings_from_dict(data: dict, path: str | Path) -> Settings:
+    """The settings in ``data``, which holds the tables of ``x-satz.conf`` as nested dicts.
+
+    An application that keeps its settings elsewhere than in a file passes them here and
+    gets the same checks as the command line. Relative paths count from ``path``. Raises
+    ValueError for unknown sections, keys or values.
+    """
+    path = Path(path)
+    if not isinstance(data, dict):
+        raise ValueError("the settings must be a table")
     for section, values in data.items():
         if section not in KEYS or not isinstance(values, dict):
-            raise ValueError(f"{path}: unknown section [{section}]")
+            raise ValueError(f"unknown section [{section}]")
         allowed = KEYS[section]
         for key in values:
             if allowed is not None and key not in allowed:
-                raise ValueError(f"{path}: unknown key {key!r} in [{section}]")
+                raise ValueError(f"unknown key {key!r} in [{section}]")
     theme = data.get("theme", {})
     logo = str(theme.get("logo_path", "")).strip()
     color = str(theme.get("color", "")).strip()
     try:
-        audio = _audio(data.get("audio", {}), path.parent)
+        audio = _audio(data.get("audio", {}), path)
     except (TypeError, ValueError) as exc:
-        raise ValueError(f"{path}: [audio] {exc}") from exc
+        raise ValueError(f"[audio] {exc}") from exc
     output = data.get("output", {})
     for key in KEYS["output"]:
         if not isinstance(output.get(key, False), bool):
-            raise ValueError(f"{path}: [output] {key} must be true or false")
+            raise ValueError(f"[output] {key} must be true or false")
     try:
         groups = _groups(data.get("groups", {}))
     except (TypeError, ValueError) as exc:
-        raise ValueError(f"{path}: [groups] {exc}") from exc
+        raise ValueError(f"[groups] {exc}") from exc
     try:
-        distribute = _distribute(data.get("distribute", {}), groups, path.parent)
+        distribute = _distribute(data.get("distribute", {}), groups, path)
     except (TypeError, ValueError) as exc:
-        raise ValueError(f"{path}: [distribute] {exc}") from exc
+        raise ValueError(f"[distribute] {exc}") from exc
     if "tags" in data.get("audio", {}):
         try:
-            distribute.tags = _tags(data["audio"]["tags"], path.parent, logo)
+            distribute.tags = _tags(data["audio"]["tags"], path, logo)
         except (TypeError, ValueError) as exc:
-            raise ValueError(f"{path}: [audio.tags] {exc}") from exc
+            raise ValueError(f"[audio.tags] {exc}") from exc
     return Settings(
-        logo=path.parent / logo if logo else None,
+        logo=path / logo if logo else None,
         color=color or None,
         audio=audio,
         mscz=output.get("mscz", False),
@@ -144,8 +159,8 @@ def _groups(data: dict) -> list[Group]:
     return groups
 
 
-def _distribute(data: dict, groups: list[Group], folder: Path) -> DistributeSettings:
-    """The sections and names of the distribution. The root counts from ``folder``."""
+def _distribute(data: dict, groups: list[Group], path: Path) -> DistributeSettings:
+    """The sections and names of the distribution. The root counts from ``path``."""
     settings = DistributeSettings(groups=groups)
     for key in ("pdf_path", "audio_path", "video_path"):
         if key in data:
@@ -161,7 +176,7 @@ def _distribute(data: dict, groups: list[Group], folder: Path) -> DistributeSett
     if sections and "root_path" not in data:
         raise ValueError("root_path must name the folder that holds the sections")
     root = data.get("root_path")
-    root = folder / Path(_text(root, "root_path")).expanduser() if root is not None else folder
+    root = path / Path(_text(root, "root_path")).expanduser() if root is not None else path
     for name, value in sections.items():
         entry = _table(value, f"sections.{name}", SECTION_KEYS)
         inner = _text(entry.get("path", name), f"sections.{name}.path")
@@ -194,7 +209,7 @@ def _distribute(data: dict, groups: list[Group], folder: Path) -> DistributeSett
     return settings
 
 
-def _tags(data: dict, folder: Path, logo: str) -> TagSettings:
+def _tags(data: dict, path: Path, logo: str) -> TagSettings:
     """The tags of the MP3s. Without a cover of its own the logo of the theme is the cover."""
     data = _table(data, "tags", TAG_KEYS)
     tags = TagSettings()
@@ -202,7 +217,7 @@ def _tags(data: dict, folder: Path, logo: str) -> TagSettings:
         if key in data:
             setattr(tags, key, _text(data[key], key))
     cover = _text(data["cover_path"], "cover_path") if "cover_path" in data else logo
-    tags.cover = folder / Path(cover).expanduser() if cover else None
+    tags.cover = path / Path(cover).expanduser() if cover else None
     return tags
 
 
@@ -227,8 +242,8 @@ def _table(value: object, name: str, keys: set[str] | None = None) -> dict:
     return value
 
 
-def _audio(data: dict, folder: Path) -> AudioSettings:
-    """The audio settings. A relative SoundFont folder counts from ``folder``."""
+def _audio(data: dict, path: Path) -> AudioSettings:
+    """The audio settings. A relative SoundFont folder counts from ``path``."""
     settings = AudioSettings()
     if "softer" in data:
         settings.softer = _number(data["softer"], "softer")
@@ -252,7 +267,7 @@ def _audio(data: dict, folder: Path) -> AudioSettings:
     if "soundfont_path" in data:
         if not isinstance(data["soundfont_path"], str) or not data["soundfont_path"].strip():
             raise ValueError("soundfont_path must be a folder")
-        settings.soundfont_path = folder / Path(data["soundfont_path"].strip()).expanduser()
+        settings.soundfont_path = path / Path(data["soundfont_path"].strip()).expanduser()
     return settings
 
 

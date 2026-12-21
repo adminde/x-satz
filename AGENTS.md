@@ -5,6 +5,10 @@ tradition). The musical director writes scores in Dorico and exports MusicXML. X
 that into full-score PDFs automatically, later also parts, practice MIDIs and playing aids.
 Data flows one way only: Dorico → MusicXML → X-Satz. Dorico is never touched.
 
+X-Satz runs standalone on the command line (`xsatz`) and is at the same time a library: the
+Nextcloud app of the band, X-Stücke, imports the package from a repository of its own
+([ADR 0005](docs/adr/0005-package-independent-of-locations.md)).
+
 This file is the shared guide for all coding agents. `CLAUDE.md` only imports it, so changes
 belong here. The repository is public. Default branch: `main`.
 
@@ -122,11 +126,17 @@ Personal and organisational data come from `x-satz.conf` or command line options
 Engraving is done by MuseScore 4 on the command line
 ([ADR 0008](docs/adr/0008-musescore-4-and-the-stages-around-it.md)).
 
-**Keep in mind, not decided:** a later step may run X-Satz inside Nextcloud (for example as an
-ExApp through AppAPI with `nc_py_api` in a Docker container, with MuseScore inside). Nothing is
-decided about it, so do not build anything for it and do not record it as an ADR. Just keep the
-core usable as a library by another application: return data instead of printing, accept any
-path, no interactive input, no global state.
+**X-Satz as a library** ([ADR 0005](docs/adr/0005-package-independent-of-locations.md)):
+X-Stücke runs X-Satz inside Nextcloud, as an ExApp in a container with MuseScore, and keeps the
+files of the band in Nextcloud and its settings in its own configuration. So:
+- Only `cli.py` prints, reads `x-satz.conf` through `config.py` and sets exit codes. Every other
+  function takes its settings as arguments and returns data or raises.
+- No interactive input, no global state, any path accepted.
+- Operations that copy, move or delete files of the band (distribute, archive) come as a plan
+  computed from a listing of the files plus a separate local executor. X-Stücke carries out
+  the same plan through WebDAV.
+- No Nextcloud, WebDAV or `nc_py_api` code in this repository. A change to public functions or
+  dataclasses is made here first, X-Stücke follows.
 
 ### Repository layout
 
@@ -135,7 +145,7 @@ src/xsatz/
   cli.py        # argparse subcommands: doctor, info, render, parts, audio, distribute, check
   musescore.py  # find MuseScore (env MSCORE) and run it headless
   xmlinfo.py    # MusicXML analysis (.musicxml/.xml/.mxl)
-  config.py     # x-satz.conf for the command line, never read by the API (ADR 0003)
+  config.py     # settings from x-satz.conf or from a dict of the same tables (ADR 0003, 0005)
   prepare.py    # prepared copy of the MusicXML before MuseScore reads it (ADR 0008)
   render.py     # MusicXML -> pdf/png/mscz/mid through MuseScore, prepared and styled
   parts.py      # one PDF per part, fitted to 2 pages, and per group (ADR 0009, ADR 0012)
@@ -248,5 +258,6 @@ Analysed from the Dorico reference PDFs and their MusicXML exports:
 - Phase 3: MIDIs at concert pitch (transpositions/octaves), practice MIDIs per part.
 - Phase 4: generate playing aids automatically (slide positions, valve combinations),
   configurable alternative positions, own tables, for example for a fourth valve.
-- Later: integration, possibly Nextcloud – the director drops a MusicXML into a folder,
-  results appear next to it. Not decided, see "Keep in mind" above.
+- X-Stücke, the Nextcloud app of the band, builds on X-Satz as a library: the director drops
+  a MusicXML into a folder, results appear next to it and in the folders of the sections.
+  Its integration is built in its own repository, see "X-Satz as a library" above.
