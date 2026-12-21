@@ -7,21 +7,25 @@ when it is shown to be a current copy of a file of the piece, compared as a dist
 compares it, and any other file of the piece in a section is a problem that stops the
 whole archive.
 
-Reading the folders and planning are kept apart: ``survey`` reads, ``plan`` decides from
-what was read and touches nothing, ``execute`` carries out a plan on the local file system.
-Another program can take the operations of a plan and carry them out elsewhere.
+Reading the folders and planning are kept apart (ADR 0005): ``survey`` gathers what an
+archive needs to know from a listing of the files, ``plan`` decides from it, and neither
+reads anything. ``survey_on_disk`` lists the local disk for ``survey``, and ``execute``
+carries out a plan there. Another program can list its own storage, plan, and carry out the
+operations of the plan itself.
 """
 
 from __future__ import annotations
 
-import os
 import shutil
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from xsatz import distribute
 from xsatz.distribute import REPLACED, UNCHANGED, DistributeSettings
-from xsatz.files import DELETE, MOVE, REMOVE, Operation, list_local
+from xsatz.files import DELETE, MOVE, REMOVE, Entry, Listing, Operation, list_local, with_keys
+from xsatz.prepare import Titles
+from xsatz.tags import Cover
 
 
 @dataclass
@@ -29,18 +33,18 @@ class Copied:
     """A file that a distribution of the piece writes into a section, and its status."""
 
     section: str
-    path: Path
+    path: PurePath
     # NEW when the file is not there, UNCHANGED when it is a current copy, REPLACED when it
-    # differs from what the distribution would write.
+    # differs from what the distribution would write, empty when it was not compared.
     status: str
 
 
 @dataclass
 class Found:
-    """A file of the piece in a section."""
+    """A file or folder of the piece in a section."""
 
     section: str
-    path: Path
+    path: PurePath
 
 
 @dataclass
@@ -48,8 +52,8 @@ class Survey:
     """What an archive of a piece needs to know of the folders, read in one place."""
 
     piece: str
-    folder: Path
-    archive: Path
+    folder: PurePath
+    archive: PurePath
     archive_exists: bool = False
     target_exists: bool = False
     # The archive lies in the folder of the piece and could not take it.
@@ -65,7 +69,7 @@ class Survey:
     notes: list[str] = field(default_factory=list)
 
     @property
-    def target(self) -> Path:
+    def target(self) -> PurePath:
         return self.archive / self.folder.name
 
 
@@ -80,46 +84,112 @@ class ArchivePlan:
     def ok(self) -> bool:
         return not self.problems
 
+    def to_dict(self) -> dict:
+        """The plan as plain values for JSON, paths as text."""
+        return {
+            "piece": self.piece,
+            "operations": [operation.to_dict() for operation in self.operations],
+            "problems": list(self.problems),
+            "notes": list(self.notes),
+        }
 
-def survey(folder: str | Path, archive: str | Path, settings: DistributeSettings) -> Survey:
-    """Read what an archive of the piece in ``folder`` into ``archive`` needs to know.
+    @classmethod
+    def from_dict(cls, data: dict) -> ArchivePlan:
+        return cls(
+            piece=data["piece"],
+            operations=[Operation.from_dict(operation) for operation in data["operations"]],
+            problems=list(data.get("problems", [])),
+            notes=list(data.get("notes", [])),
+        )
+
+
+def survey_on_disk(folder: str | Path, archive: str | Path, settings: DistributeSettings) -> Survey:
+    """``survey`` of an archive of the piece in ``folder`` into ``archive`` on the local disk.
+
+    The folder of the piece and the sections are listed with all they hold, the archive and
+    the target in it only as far as an archive needs to know whether they exist. The copies
+    of the piece in the sections are read for their keys, the cover and the MusicXML of the
+    piece for the tags.
+    """
+    folder, archive = Path(folder), Path(archive)
+    listing = list_local([folder, *distribute.section_folders(settings)])
+    target = archive / folder.name
+    known = [Entry(archive, folder=True)] if archive.is_dir() else []
+    if target.exists():
+        known.append(Entry(target, folder=target.is_dir()))
+    listing = Listing([*listing, *known])
+    found = distribute.collect([folder], settings, listing)
+    titles, cover, problems = distribute.load_tag_sources(settings, found.outputs, found.musicxml)
+    if found.piece:
+        planned = distribute.plan(
+            found.piece, found.outputs, found.parts, settings, listing, titles, cover
+        )
+        compared = [o.source for o in planned.operations] + [o.target for o in planned.operations]
+        listing = with_keys(listing, compared)
+    result = survey(folder, archive, settings, listing, titles, cover)
+    result.archive_inside = archive.resolve().is_relative_to(folder.resolve())
+    result.problems[:0] = problems
+    return result
+
+
+def survey(
+    folder: PurePath,
+    archive: PurePath,
+    settings: DistributeSettings,
+    listing: Listing,
+    titles: Titles | None = None,
+    cover: Cover | None = None,
+) -> Survey:
+    """What an archive of the piece in ``folder`` into ``archive`` needs to know.
 
     The piece and its files are found as ``xsatz distribute`` finds them in the folder, and
     the distribution of these files is planned with the copies compared, MP3s with their
     tags, so that a copy counts as current exactly when a distribution would leave it
-    untouched.
+    untouched. ``listing`` holds the folder of the piece and the sections with all they
+    hold, the keys of the copies and their sources, and the archive and the target in it if
+    they exist. ``titles`` and ``cover`` are those the tags of the MP3s are made from.
     """
-    folder, archive = Path(folder), Path(archive)
     result = Survey("", folder, archive)
-    result.archive_exists = archive.is_dir()
-    result.target_exists = result.target.exists()
-    result.archive_inside = archive.resolve().is_relative_to(folder.resolve())
-    if not folder.is_dir():
+    result.archive_exists = listing.is_dir(archive)
+    result.target_exists = listing.get(result.target) is not None
+    result.archive_inside = archive.is_relative_to(folder)
+    if not listing.is_dir(folder):
         result.problems.append(f"{folder} is no folder")
         return result
-    found = distribute.collect_on_disk([folder], settings)
+    found = distribute.collect([folder], settings, listing)
     result.piece = found.piece
     result.problems += found.problems
     if not found.piece:
         return result
-    planned = distribute.plan_on_disk(
-        found.piece, found.outputs, found.parts, settings, musicxml=found.musicxml
+    planned = distribute.plan(
+        found.piece, found.outputs, found.parts, settings, listing, titles, cover
     )
     result.problems += planned.problems
     result.notes = planned.notes
-    result.copies = [Copied(o.section, Path(o.target), o.status) for o in planned.operations]
+    result.copies = [Copied(o.section, o.target, o.status) for o in planned.operations]
     for section in settings.sections:
-        if not section.folder.is_dir():
+        if not listing.is_dir(section.folder):
             continue
-        below = map(Path, distribute.files_below(list_local([section.folder]), section.folder))
+        below = distribute.files_below(listing, section.folder)
         files = {path for path in below if distribute.of_piece(path, section.folder, found.piece)}
         own = section.folder / found.piece
-        if not section.flat and own.is_dir():
-            for top, _, names in os.walk(own):
-                result.folders.append(Found(section.name, Path(top)))
-                files |= {Path(top) / name for name in names}
+        if not section.flat and listing.is_dir(own):
+            result.folders.append(Found(section.name, own))
+            for entry in _all_below(listing, own):
+                if entry.folder:
+                    result.folders.append(Found(section.name, entry.path))
+                else:
+                    files.add(entry.path)
         result.files += [Found(section.name, path) for path in sorted(files)]
     return result
+
+
+def _all_below(listing: Listing, folder: PurePath) -> Iterator[Entry]:
+    """Every file and folder below ``folder``, hidden ones as well."""
+    for entry in listing.inside(folder):
+        yield entry
+        if entry.folder:
+            yield from _all_below(listing, entry.path)
 
 
 def plan(surveyed: Survey) -> ArchivePlan:
@@ -145,12 +215,18 @@ def plan(surveyed: Survey) -> ArchivePlan:
         return result
     current = {copy.path for copy in surveyed.copies if copy.status == UNCHANGED}
     for copy in surveyed.copies:
+        if copy.status == "":
+            problems.append(
+                f"{copy.section}: {copy.path} was not compared, the listing gives no key "
+                "for it or for its source"
+            )
         if copy.status == REPLACED:
             problems.append(
                 f"{copy.section}: {copy.path} differs from the file of the piece, "
                 "distribute the piece again or remove it by hand"
             )
-    replaced = {copy.path for copy in surveyed.copies if copy.status == REPLACED}
+    # A copy that differs or was not compared is reported as such above, not once more.
+    replaced = {copy.path for copy in surveyed.copies if copy.status in (REPLACED, "")}
     for found in surveyed.files:
         if found.path not in current and found.path not in replaced:
             problems.append(

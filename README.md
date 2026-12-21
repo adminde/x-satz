@@ -360,6 +360,10 @@ application chooses. A plan goes to JSON with `to_dict()` and back with
 `Plan.from_dict(data, cover)`. The command line lists the local disk for these functions
 with `collect_on_disk`, `plan_on_disk` and `check_on_disk` and carries out a plan with
 `execute`; an MP3 is tagged on its own with `xsatz.tags.tagged(data, track, tags, cover)`.
+An archive works the same way: `xsatz.archive.survey` gathers what it needs from a listing
+that also holds the archive folder, `plan` turns that into deletions, removals of empty
+folders and the move of the folder of the piece, and `ArchivePlan` goes to JSON and back.
+`survey_on_disk` lists the local disk for the command line.
 
 Titles and credits come from the MusicXML of the piece itself.
 
