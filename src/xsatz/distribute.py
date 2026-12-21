@@ -24,7 +24,18 @@ from typing import TYPE_CHECKING
 
 from xsatz.parts import UNSAFE
 from xsatz.prepare import read_titles
-from xsatz.tags import Cover, TagSettings, Track, load_cover, tagged
+from xsatz.tags import (
+    ID3_HEADER,
+    Cover,
+    TagSettings,
+    Track,
+    content_key,
+    fingerprint,
+    load_cover,
+    read_fingerprint,
+    tag_size,
+    tagged,
+)
 from xsatz.xmlinfo import load
 
 if TYPE_CHECKING:
@@ -491,8 +502,8 @@ def execute(plan: Plan) -> list[Copy]:
 
     Every file is written under a temporary name next to its target and then renamed in
     one step, so that a program that syncs the folder never reads half a file. An MP3 gets
-    the tags of the plan on the way. Files with the same content stay untouched, and
-    nothing is ever moved or deleted.
+    the tags of the plan on the way. Files with the same content and MP3s with the same
+    fingerprint stay untouched, and nothing is ever moved or deleted.
     """
     if plan.problems:
         raise ValueError(f"the distribution of {plan.piece!r} has problems")
@@ -502,7 +513,9 @@ def execute(plan: Plan) -> list[Copy]:
         copy.target.parent.mkdir(parents=True, exist_ok=True)
         temporary = copy.target.with_name(f".{copy.target.name}.xsatz")
         if copy.track is not None and plan.tags is not None:
-            temporary.write_bytes(tagged(copy.source, copy.track, plan.tags, plan.cover))
+            temporary.write_bytes(
+                tagged(copy.source.read_bytes(), copy.track, plan.tags, plan.cover)
+            )
         else:
             shutil.copyfile(copy.source, temporary)
         os.replace(temporary, copy.target)
@@ -723,8 +736,18 @@ def _status(copy: Copy, plan: Plan) -> str:
     if not copy.target.exists():
         return NEW
     if copy.track is not None and plan.tags is not None:
-        content = tagged(copy.source, copy.track, plan.tags, plan.cover)
-        same = content == copy.target.read_bytes()
+        source = content_key(copy.source.read_bytes())
+        wanted = fingerprint(source, copy.track, plan.tags, plan.cover)
+        same = _fingerprint_of(copy.target) == wanted
     else:
         same = filecmp.cmp(copy.source, copy.target, shallow=False)
     return UNCHANGED if same else REPLACED
+
+
+def _fingerprint_of(path: Path) -> str | None:
+    # Only the tag at the start is read, the audio of a copy says nothing the fingerprint
+    # does not already say.
+    with path.open("rb") as file:
+        header = file.read(ID3_HEADER)
+        size = tag_size(header)
+        return read_fingerprint(header + file.read(size - ID3_HEADER)) if size else None
