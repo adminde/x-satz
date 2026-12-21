@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from io import BytesIO
 
+from mutagen import MutagenError
 from mutagen.id3 import CHAP, CTOC, ID3, TIT2, TXXX, CTOCFlags, ID3NoHeaderError
 
 from xsatz.xmlinfo import bar_lengths
@@ -45,7 +46,11 @@ class Chapter:
 
 @dataclass(frozen=True)
 class Bar:
-    """A bar, by the number the score gives it."""
+    """A bar, by the number the score gives it.
+
+    The bars come in the order they are played. A score may give two bars the same number,
+    when its numbering starts again, so a number can stand for more than one bar.
+    """
 
     number: str
     start_ms: int
@@ -76,7 +81,7 @@ def rehearsal_marks(root: ET.Element) -> list[tuple[int, str]]:
                 rehearsal = direction.find("direction-type/rehearsal")
                 if rehearsal is None:
                     continue
-                label = (rehearsal.text or "").strip() or measure.get("number", "")
+                label = (rehearsal.text or "").strip() or measure.get("number") or str(index + 1)
                 words = [
                     w.text.strip()
                     for w in direction.findall("direction-type/words")
@@ -258,18 +263,30 @@ def with_timing(data: bytes, found: Timing) -> bytes:
 
 
 def read_timing(data: bytes) -> Timing | None:
-    """The times that ``xsatz audio`` wrote into the MP3 ``data``, None if there are none."""
+    """The times that ``xsatz audio`` wrote into the MP3 ``data``, None if there are none.
+
+    Chapters that other programs wrote, outside the table of contents of X-Satz, are left
+    out. Raises ValueError for a tag or a frame of bars that cannot be read.
+    """
     try:
         tags = ID3(BytesIO(data))
     except ID3NoHeaderError:
         return None
-    frames = tags.getall(f"TXXX:{BARS_FRAME}")
-    bars = (
-        [Bar(str(n), int(s), int(e)) for n, s, e in json.loads(frames[0].text[0])] if frames else []
-    )
+    except MutagenError as exc:
+        raise ValueError(f"the ID3 tag cannot be read: {exc}") from exc
+    frame = tags.get(f"TXXX:{BARS_FRAME}")
+    try:
+        bars = (
+            [Bar(str(n), int(s), int(e)) for n, s, e in json.loads(frame.text[0])] if frame else []
+        )
+    except (ValueError, TypeError, IndexError) as exc:
+        raise ValueError(f"the times of the bars cannot be read: {exc}") from exc
+    toc = tags.get(f"CTOC:{TOC_ID}")
+    found = [tags.get(f"CHAP:{element_id}") for element_id in toc.child_element_ids] if toc else []
     chapters = [
         Chapter(str(chap.sub_frames.get("TIT2", "")), chap.start_time, chap.end_time)
-        for chap in sorted(tags.getall("CHAP"), key=lambda chap: chap.start_time)
+        for chap in found
+        if chap is not None
     ]
     return Timing(bars, chapters) if bars or chapters else None
 

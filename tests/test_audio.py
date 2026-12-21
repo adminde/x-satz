@@ -222,6 +222,7 @@ def test_the_times_cost_one_midi_export_only_when_needed(
     # for them alone. Music that repeats gets no times and starts no MuseScore run for them.
     assert exports.count("timing.mid") == timing_runs
     assert (res.timing is None) == repeat
+    assert res.untimed == ("the music repeats or jumps" if repeat else "")
 
 
 def test_render_audio_plays_the_score_as_written_by_default(tmp_path, fake_musescore):

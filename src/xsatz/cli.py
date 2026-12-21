@@ -302,6 +302,8 @@ def _audio_files(a: argparse.Namespace, out: Path | None) -> int:
             print(f"      {len(res.timing.bars)} bars timed")
             for chapter in res.timing.chapters:
                 print(f"      chapter at {chapter.start_ms / 1000:7.1f} s: {chapter.title}")
+        elif res.untimed:
+            print(f"      no times of bars: {res.untimed}")
         if res.full_midi:
             print(f"      {res.full_midi}")
         mixes = res.practice + res.groups

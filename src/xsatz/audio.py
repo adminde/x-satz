@@ -63,8 +63,10 @@ class AudioResult:
     sounds: SoundsResult | None = None
     master_db: float = 0.0
     shaped: list[Path] = field(default_factory=list)
-    # The times of the bars and rehearsal marks that every MP3 carries.
+    # The times of the bars and rehearsal marks that every MP3 carries, and why there are
+    # none when ``timing`` is None.
     timing: Timing | None = None
+    untimed: str = ""
 
     @property
     def ok(self) -> bool:
@@ -292,22 +294,22 @@ def _timing(
     """The times of the bars of ``source`` in its sounding copy ``root``, played by ``score``.
 
     Music that repeats or jumps starts no MuseScore run for them. When the timing fails, the
-    MP3s are written without times and the log says why.
+    MP3s are written without times and ``result.untimed`` says why.
     """
     if repeats(root):
-        result.log += "\nThe music repeats or jumps, so the MP3s get no times of bars."
+        result.untimed = "the music repeats or jumps"
         return None
     midi = result.full_midi
     if midi is None:
         midi = work / "timing.mid"
         result.log += _run(["-o", str(midi), str(score)])
         if not midi.exists():
-            result.log += "\nNo MIDI to time the bars, so the MP3s get no times."
+            result.untimed = "MuseScore exported no MIDI to time them"
             return None
     try:
         return timing(source, root, count_in_bars, midi.read_bytes())
     except (ValueError, IndexError) as exc:
-        result.log += f"\nThe MIDI cannot time the bars ({exc}), so the MP3s get no times."
+        result.untimed = f"the MIDI cannot time them ({exc})"
         return None
 
 

@@ -3,9 +3,11 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 from io import BytesIO
 
-from mutagen.id3 import ID3
+import pytest
+from mutagen.id3 import CHAP, ID3, TXXX
 
 from xsatz.chapters import (
+    BARS_FRAME,
     Bar,
     Chapter,
     Timing,
@@ -223,6 +225,21 @@ def test_writing_again_replaces_the_earlier_times():
 
     assert read_timing(data) == shorter
     assert len(timing_frames(data)) == 3
+
+
+def test_foreign_chapters_are_left_out_and_broken_bars_refused():
+    tags = ID3()
+    tags.add(CHAP(element_id="ad", start_time=0, end_time=1000, sub_frames=[]))
+    tags.add(TXXX(encoding=0, desc=BARS_FRAME, text="[[1, 2]]"))
+    out = BytesIO(MP3)
+    tags.save(out, v1=0, v2_version=3)
+
+    with pytest.raises(ValueError):
+        read_timing(out.getvalue())
+    tags.delall(f"TXXX:{BARS_FRAME}")
+    out = BytesIO(MP3)
+    tags.save(out, v1=0, v2_version=3)
+    assert read_timing(out.getvalue()) is None
 
 
 def test_tagging_keeps_the_times_and_replaces_the_rest():
