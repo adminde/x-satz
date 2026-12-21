@@ -457,20 +457,10 @@ def plan_on_disk(
     with their targets and get no status, which saves reading every file when only the
     problems count.
     """
-    listing = list_local([*(output.path for output in outputs), *_section_folders(settings)])
-    problems: list[str] = []
-    titles = cover = None
-    tagging = compare and settings.tags is not None and any(o.suffix == "mp3" for o in outputs)
-    if tagging and settings.tags.cover is not None:
-        try:
-            cover = load_cover(settings.tags.cover)
-        except (OSError, ValueError, RuntimeError) as error:
-            problems.append(f"the cover {settings.tags.cover} cannot be read: {error}")
-    if tagging and musicxml is not None:
-        try:
-            titles = read_titles(load(musicxml))
-        except (OSError, ET.ParseError, zipfile.BadZipFile) as error:
-            problems.append(f"{musicxml} cannot be read for the tags: {error}")
+    listing = list_local([*(output.path for output in outputs), *section_folders(settings)])
+    titles, cover, problems = None, None, []
+    if compare:
+        titles, cover, problems = load_tag_sources(settings, outputs, musicxml)
     result = plan(piece, outputs, parts, settings, listing, titles, cover)
     if compare and not result.problems and not problems:
         compared = [o.source for o in result.operations] + [o.target for o in result.operations]
@@ -479,7 +469,33 @@ def plan_on_disk(
     return result
 
 
-def _section_folders(settings: DistributeSettings) -> list[Path]:
+def load_tag_sources(
+    settings: DistributeSettings, outputs: list[Output], musicxml: PurePath | None
+) -> tuple[Titles | None, Cover | None, list[str]]:
+    """The titles of ``musicxml`` and the cover of the settings, read for the tags.
+
+    They are read only when some of ``outputs`` is an MP3 that gets tags. What cannot be
+    read is returned as a problem.
+    """
+    titles = cover = None
+    problems: list[str] = []
+    if settings.tags is None or not any(output.suffix == "mp3" for output in outputs):
+        return titles, cover, problems
+    if settings.tags.cover is not None:
+        try:
+            cover = load_cover(settings.tags.cover)
+        except (OSError, ValueError, RuntimeError) as error:
+            problems.append(f"the cover {settings.tags.cover} cannot be read: {error}")
+    if musicxml is not None:
+        try:
+            titles = read_titles(load(musicxml))
+        except (OSError, ET.ParseError, zipfile.BadZipFile) as error:
+            problems.append(f"{musicxml} cannot be read for the tags: {error}")
+    return titles, cover, problems
+
+
+def section_folders(settings: DistributeSettings) -> list[Path]:
+    """The folders of the sections on the local disk."""
     return [Path(section.folder) for section in settings.sections]
 
 
@@ -590,7 +606,7 @@ def execute(plan: Plan) -> list[Operation]:
 def check_on_disk(folder: str | Path, settings: DistributeSettings) -> Check:
     """``check`` of ``folder`` on the local disk."""
     folder = Path(folder)
-    return check(folder, settings, list_local([folder, *_section_folders(settings)]))
+    return check(folder, settings, list_local([folder, *section_folders(settings)]))
 
 
 def check(folder: PurePath, settings: DistributeSettings, listing: Listing) -> Check:

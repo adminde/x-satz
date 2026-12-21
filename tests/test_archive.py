@@ -1,8 +1,19 @@
-from pathlib import Path
+import json
+import os
+from pathlib import Path, PurePath
 
 import pytest
 
-from xsatz.archive import DELETE, MOVE, REMOVE, execute, plan, survey
+from xsatz.archive import (
+    DELETE,
+    MOVE,
+    REMOVE,
+    ArchivePlan,
+    execute,
+    plan,
+    survey,
+    survey_on_disk,
+)
 from xsatz.cli import main
 from xsatz.distribute import (
     BAND,
@@ -14,6 +25,7 @@ from xsatz.distribute import (
 )
 from xsatz.distribute import execute as distribute_files
 from xsatz.distribute import plan_on_disk as plan_distribution
+from xsatz.files import Entry, Listing
 from xsatz.tags import TagSettings
 
 
@@ -50,7 +62,7 @@ def distributed(tmp_path: Path, settings: DistributeSettings) -> Path:
 
 
 def archived(piece: Path, settings: DistributeSettings):
-    return plan(survey(piece, piece.parent.parent / "Archive", settings))
+    return plan(survey_on_disk(piece, piece.parent.parent / "Archive", settings))
 
 
 def test_the_copies_are_deleted_and_the_folder_of_the_piece_is_moved_last(tmp_path):
@@ -162,10 +174,10 @@ def test_the_archive_has_to_exist_and_must_not_hold_the_piece_already(tmp_path):
     piece = distributed(tmp_path, settings)
     missing = tmp_path / "Nowhere"
 
-    assert plan(survey(piece, missing, settings)).problems == [
+    assert plan(survey_on_disk(piece, missing, settings)).problems == [
         f"the archive {missing} does not exist"
     ]
-    assert plan(survey(piece, piece / "Sheets", settings)).problems == [
+    assert plan(survey_on_disk(piece, piece / "Sheets", settings)).problems == [
         f"the archive {piece / 'Sheets'} lies in {piece}"
     ]
     files(tmp_path / "Archive" / "March", "March.pdf")
@@ -254,3 +266,62 @@ def test_the_archive_command_changes_nothing_when_there_is_a_problem(tmp_path, c
     output = capsys.readouterr().out
     assert "FAIL  archive of 'March': nothing changed, 1 problems" in output
     assert "differs from the file of the piece" in output
+
+
+def pure_listing(*paths: str, keys: dict[str, str] | None = None) -> Listing:
+    """A listing of invented files and their folders, none of them on a disk.
+
+    A path ending in "/" is a folder, ``keys`` gives the key of a file by its path.
+    """
+    keys = keys or {}
+    entries = []
+    for path in paths:
+        pure = PurePath(path.rstrip("/"))
+        entries += [Entry(parent, folder=True) for parent in pure.parents if parent.name]
+        entries.append(Entry(pure, path.endswith("/"), key=keys.get(path)))
+    return Listing(entries)
+
+
+PURE_PIECE = ("Current/March/Sheets/March - Trumpet.pdf", "Current/March/Sheets/March - Snare.pdf")
+PURE_COPIES = (
+    "band/Trumpet/Sheets/March - Trumpet.pdf",
+    "band/Drums/March/Sheets/March - Snare.pdf",
+)
+
+
+def pure_settings() -> DistributeSettings:
+    sections = [
+        Section("Trumpet", PurePath("band/Trumpet"), ["Trumpet"]),
+        Section("Drums", PurePath("band/Drums"), ["Snare"], flat=False),
+    ]
+    return DistributeSettings(sections, pdf_path="Sheets", audio_path="Audio")
+
+
+def test_an_archive_is_planned_from_a_listing_alone():
+    keys = dict(zip(PURE_PIECE, "ab", strict=True)) | dict(zip(PURE_COPIES, "ab", strict=True))
+    listing = pure_listing(*PURE_PIECE, *PURE_COPIES, "Archive/", keys=keys)
+
+    surveyed = survey(PurePath("Current/March"), PurePath("Archive"), pure_settings(), listing)
+    checked = plan(surveyed)
+
+    assert checked.ok
+    assert [(o.action, o.source, o.target.as_posix()) for o in checked.operations] == [
+        (DELETE, None, "band/Trumpet/Sheets/March - Trumpet.pdf"),
+        (DELETE, None, "band/Drums/March/Sheets/March - Snare.pdf"),
+        (REMOVE, None, "band/Drums/March/Sheets"),
+        (REMOVE, None, "band/Drums/March"),
+        (MOVE, PurePath("Current/March"), "Archive/March"),
+    ]
+    assert ArchivePlan.from_dict(json.loads(json.dumps(checked.to_dict()))) == checked
+
+
+def test_a_copy_without_a_key_in_the_listing_stops_the_archive():
+    keys = dict(zip(PURE_PIECE, "ab", strict=True)) | {PURE_COPIES[0]: "a"}
+    listing = pure_listing(*PURE_PIECE, *PURE_COPIES, "Archive/", keys=keys)
+
+    surveyed = survey(PurePath("Current/March"), PurePath("Archive"), pure_settings(), listing)
+
+    assert plan(surveyed).problems == [
+        "Drums: band/Drums/March/Sheets/March - Snare.pdf was not compared, the listing gives "
+        "no key for it or for its source".replace("/", os.sep)
+    ]

@@ -380,7 +380,7 @@ def _cmd_check(a: argparse.Namespace) -> int:
 
 
 def _cmd_archive(a: argparse.Namespace) -> int:
-    from xsatz.archive import DELETE, MOVE, REMOVE, execute, plan, survey
+    from xsatz.archive import DELETE, MOVE, REMOVE, execute, plan, survey_on_disk
 
     settings = a.settings.distribute
     if not settings.sections:
@@ -389,7 +389,7 @@ def _cmd_archive(a: argparse.Namespace) -> int:
     if not a.folder.is_dir():
         print(f"ERROR: {a.folder} is no folder")
         return 2
-    checked = plan(survey(a.folder, a.archive, settings))
+    checked = plan(survey_on_disk(a.folder, a.archive, settings))
     if not checked.ok:
         print(
             f"FAIL  archive of {checked.piece!r}: nothing changed, {len(checked.problems)} problems"
