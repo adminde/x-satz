@@ -21,9 +21,7 @@ from pathlib import Path
 
 from xsatz import distribute
 from xsatz.distribute import REPLACED, UNCHANGED, DistributeSettings
-
-# Delete a file, remove a folder that is empty by then, move the folder of the piece.
-DELETE, REMOVE, MOVE = "delete", "remove", "move"
+from xsatz.files import DELETE, MOVE, REMOVE, Operation, list_local
 
 
 @dataclass
@@ -72,15 +70,6 @@ class Survey:
 
 
 @dataclass
-class Operation:
-    action: str
-    # The folder of the piece for a move, None for a delete or a removal.
-    source: Path | None
-    target: Path
-    section: str = ""
-
-
-@dataclass
 class ArchivePlan:
     piece: str
     operations: list[Operation] = field(default_factory=list)
@@ -108,21 +97,21 @@ def survey(folder: str | Path, archive: str | Path, settings: DistributeSettings
     if not folder.is_dir():
         result.problems.append(f"{folder} is no folder")
         return result
-    found = distribute.collect([folder], settings)
+    found = distribute.collect_on_disk([folder], settings)
     result.piece = found.piece
     result.problems += found.problems
     if not found.piece:
         return result
-    planned = distribute.plan(
+    planned = distribute.plan_on_disk(
         found.piece, found.outputs, found.parts, settings, musicxml=found.musicxml
     )
     result.problems += planned.problems
     result.notes = planned.notes
-    result.copies = [Copied(copy.section, copy.target, copy.status) for copy in planned.copies]
+    result.copies = [Copied(o.section, Path(o.target), o.status) for o in planned.operations]
     for section in settings.sections:
         if not section.folder.is_dir():
             continue
-        below = distribute.files_below(section.folder)
+        below = map(Path, distribute.files_below(list_local([section.folder]), section.folder))
         files = {path for path in below if distribute.of_piece(path, section.folder, found.piece)}
         own = section.folder / found.piece
         if not section.flat and own.is_dir():
@@ -190,9 +179,9 @@ def execute(archive_plan: ArchivePlan) -> list[Operation]:
         raise ValueError(f"the archive of {archive_plan.piece!r} has problems")
     for operation in archive_plan.operations:
         if operation.action == DELETE:
-            operation.target.unlink()
+            Path(operation.target).unlink()
         elif operation.action == REMOVE:
-            operation.target.rmdir()
+            Path(operation.target).rmdir()
         else:
-            shutil.move(operation.source, operation.target)
+            shutil.move(Path(operation.source), Path(operation.target))
     return archive_plan.operations

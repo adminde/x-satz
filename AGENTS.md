@@ -156,6 +156,7 @@ src/xsatz/
   audio.py      # MP3 and MIDI of the band, one practice file per part and group (ADR 0010)
   soundfont.py  # shaped copies of SF2 SoundFonts: later sample starts, shorter fade-ins
   groups.py     # groups of parts that get a score and a mix of their own (ADR 0012)
+  files.py      # listings of files and the operations of a plan on them (ADR 0005)
   distribute.py # copies of the files of a piece in the folders of the sections (ADR 0011)
   archive.py    # piece folder into the archive, its copies in the sections deleted (ADR 0011)
   tags.py       # tags of the MP3s that are distributed, with mutagen (ADR 0011)
