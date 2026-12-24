@@ -44,8 +44,8 @@ def render(
     """Render ``source`` with MuseScore.
 
     Without ``out_dir`` the result is written next to ``source``. With ``prepared`` MuseScore
-    reads a prepared copy of the MusicXML (ADR 0008) and the copyright goes into a frame on
-    the first page of MuseScore's file before the export (ADR 0008). Otherwise MuseScore
+    reads a prepared copy of the MusicXML and the copyright goes into a frame on
+    the first page of MuseScore's file before the export. Otherwise MuseScore
     reads the original once. With ``mscz`` MuseScore's file of a prepared render is written
     next to the result as well, so that it can be opened and checked in MuseScore.
     """

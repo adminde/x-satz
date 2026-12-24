@@ -1,9 +1,9 @@
-"""Edit MuseScore files between import and export (ADR 0008, ADR 0009).
+"""Edit MuseScore files between import and export.
 
 Some layout needs elements that MusicXML cannot carry into MuseScore, such as a frame that
 exists on the first page only. They are added to MuseScore's own file after the import. The
 parts MuseScore extracts from the score get their style and title block here as well, a group
-score its parts (ADR 0012), and the audio export gets its sounds and volumes (ADR 0010).
+score its parts, and the audio export gets its sounds and volumes.
 """
 
 from __future__ import annotations
@@ -186,7 +186,7 @@ def edit_part(mscz: str | Path, name: str, style: str | Path) -> None:
 
 
 def keep_parts(mscz: str | Path, shown: set[int]) -> int:
-    """Hide every part of the score ``mscz`` but those in ``shown``, in place (ADR 0012).
+    """Hide every part of the score ``mscz`` but those in ``shown``, in place.
 
     The parts are counted from 0 in the order of the score. MuseScore draws rehearsal marks,
     tempo marks and system texts on the top staff that is shown, so a group score keeps them
@@ -494,7 +494,7 @@ class AudioTrack:
 
 
 def set_audio(mscz: str | Path, tracks: list[AudioTrack], master_db: float = 0.0) -> int:
-    """Write the mixer of ``mscz`` with one entry of ``tracks`` per part, in place (ADR 0010).
+    """Write the mixer of ``mscz`` with one entry of ``tracks`` per part, in place.
 
     MuseScore keeps the mixer in ``audiosettings.json`` next to the score. Only the audio
     export reads it, the MIDI export does not. A SoundFont is named by its file name without
@@ -550,11 +550,11 @@ def _resource(sound: Sound) -> dict:
 
 
 def play_unisons_once(mscz: str | Path, front: Collection[int] = ()) -> int:
-    """Silence all but one part of every unison group of ``mscz``, in place (ADR 0010).
+    """Silence all but one part of every unison group of ``mscz``, in place.
 
     The groups are the colours ``xsatz.sounds.tag_unisons`` gave the notes. The first part
     of ``front`` in a group sounds, the own part of a practice file or a part of the group
-    of a group mix (ADR 0012), otherwise the first part of the group. A
+    of a group mix, otherwise the first part of the group. A
     silenced note keeps its place in the score and only does not play. Returns the number
     of notes silenced.
     """

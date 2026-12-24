@@ -1,6 +1,6 @@
 name: CI
 
-# Runs the same gate as every push from a developer machine (ADR 0007). The CI has no
+# Runs the same gate as every push from a developer machine. The CI has no
 # MuseScore, so the render stage reports "not checked" here and runs only locally.
 
 on:

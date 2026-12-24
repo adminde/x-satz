@@ -1,4 +1,4 @@
-"""Settings of the command line and of applications that use X-Satz (ADR 0003, ADR 0005).
+"""Settings of the command line and of applications that use X-Satz.
 
 The command line reads ``x-satz.conf``, written in TOML, from the directory it is started
 in. An application that keeps its settings elsewhere passes the same tables as a dict to

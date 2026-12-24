@@ -1,4 +1,4 @@
-"""The times of the bars and the rehearsal marks of a piece in its MP3s (ADR 0010).
+"""The times of the bars and the rehearsal marks of a piece in its MP3s.
 
 A musician practises from a bar on, and a player that knows when every bar starts can jump
 there. The rehearsal marks become ID3 chapter frames (CHAP) with a table of contents (CTOC),

@@ -1,4 +1,4 @@
-"""The theme of a PDF: the band logo and the accent rules stamped into it (ADR 0008).
+"""The theme of a PDF: the band logo and the accent rules stamped into it.
 
 MuseScore sets every text of the design. Only the logo and the rule come from here, placed
 relative to the texts MuseScore drew, so that a change of the style moves them along.

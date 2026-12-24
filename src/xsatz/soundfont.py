@@ -1,4 +1,4 @@
-"""Shaped copies of SF2 SoundFonts for the audio export (ADR 0010).
+"""Shaped copies of SF2 SoundFonts for the audio export.
 
 Some SoundFonts swell into every note or fade it in on purpose, which makes short notes
 sound late and soft. A shaped copy starts the samples later and shortens the fade-in. Only

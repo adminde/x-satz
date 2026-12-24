@@ -1,5 +1,5 @@
 # Install once per clone, inside the activated virtual environment: pre-commit install
-# Runs on commit (file checks, Ruff) and on push (the whole gate, ADR 0007).
+# Runs on commit (file checks, Ruff) and on push (the whole gate).
 default_install_hook_types: [pre-commit, pre-push]
 default_stages: [pre-commit]
 # No bot rewrites legal texts
@@ -13,21 +13,21 @@ repos:
         entry: "leftovers of a merge or patch, remove them"
         language: fail
         files: '\.(rej|orig)$'
-      # ADR 0003: copyrighted scores and local data never enter the repository
+      # Copyrighted scores and local data never enter the repository
       - id: no-scores
         name: no scores, PDFs or local data
-        entry: "copyrighted scores and local data must not be committed (ADR 0003)"
+        entry: "copyrighted scores and local data must not be committed"
         language: fail
         files: '(^data/|\.(pdf|dorico|mscz|mscx|mxl|musicxml|mid|midi)$)'
         exclude: '^tests/fixtures/'
-      # ADR 0003: local configuration and secrets stay on the machine
+      # Local configuration and secrets stay on the machine
       - id: no-local-settings
         name: no x-satz.conf or .env files
-        entry: "x-satz.conf and .env files must not be committed, use x-satz.example.conf (ADR 0003)"
+        entry: "x-satz.conf and .env files must not be committed, use x-satz.example.conf"
         language: fail
         files: '(^|/)(x-satz\.conf|\.env(\..+)?)$'
 
-  # Hooks that rewrite files skip the third-party assets in libs/<kind>/<name>/ (ADR 0004)
+  # Hooks that rewrite files skip the third-party assets in libs/<kind>/<name>/
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:

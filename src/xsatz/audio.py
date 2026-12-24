@@ -1,7 +1,7 @@
-"""MusicXML -> MP3s and MIDIs for practising, through MuseScore (ADR 0010).
+"""MusicXML -> MP3s and MIDIs for practising, through MuseScore.
 
 One MP3 of the whole band, one practice MP3 per part in which the other parts play softer
-and one mix per group of parts in which the parts outside the group play softer (ADR 0012),
+and one mix per group of parts in which the parts outside the group play softer,
 on request also as MIDI. MuseScore imports the sounding copy of ``xsatz.sounds``.
 The MP3s are exported from MuseScore's file with the sounds and volumes of
 ``xsatz.mscz.set_audio``. The practice MIDIs are copies of the MIDI with lower velocities in

@@ -1,4 +1,4 @@
-"""Prepare a copy of a MusicXML file before MuseScore reads it (ADR 0008).
+"""Prepare a copy of a MusicXML file before MuseScore reads it.
 
 Each step answers a finding of phase 1: Dorico's credits break the page layout in MuseScore,
 its combined directions lose rehearsal marks, and its metadata hold placeholders.

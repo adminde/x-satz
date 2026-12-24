@@ -1,7 +1,7 @@
 # Third-party assets
 
 Files that X-Satz needs at run time but does not import as Python code. They are kept exactly as
-published, next to their licence ([ADR 0004](../docs/adr/0004-third-party-assets-in-libs.md)).
+published, next to their licence ([ADR 0002](../docs/adr/0002-what-the-public-repository-holds.md)).
 Do not modify, rename, subset or convert them.
 
 | Asset | Path | Version | Licence | Source |
