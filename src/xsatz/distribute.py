@@ -1,4 +1,4 @@
-"""Distribution of the files of a piece to the folders of the sections of the band (ADR 0011).
+"""Distribution of the files of a piece to the folders of the sections of the band.
 
 A section is a folder that the players of one section of the band read, the first trumpets,
 the percussion or the conductor, for example. Its rules say which parts it gets and which
@@ -7,10 +7,10 @@ from the names of files that exist already. Everything is checked before the fir
 copied, and a single problem stops the whole distribution. A check of a whole folder of
 pieces lists what does not fit, to be put right by hand.
 
-``collect``, ``plan`` and ``check`` read nothing: they work on a listing of the files
-(ADR 0005), so that another application can plan a distribution of files it keeps
-elsewhere and carry it out itself. ``collect_on_disk``, ``plan_on_disk`` and
-``check_on_disk`` list the local disk for them, and ``execute`` carries out a plan there.
+``collect``, ``plan`` and ``check`` read nothing: they work on a listing of the files, so
+that another application can plan a distribution of files it keeps elsewhere and carry it
+out itself. ``collect_on_disk``, ``plan_on_disk`` and ``check_on_disk`` list the local disk
+for them, and ``execute`` carries out a plan there.
 """
 
 from __future__ import annotations
@@ -798,7 +798,7 @@ def _missing(outputs: list[Output], parts: list[str]) -> list[str]:
 
     Videos and variants are extras that a single part may have alone. Group scores and group
     mixes are extras as well, because a group gets them only in the pieces where it holds
-    some but not all parts (ADR 0012), and files made by hand exist for some pieces only.
+    some but not all parts, and files made by hand exist for some pieces only.
     """
     have = {(output.kind, output.name, output.suffix) for output in outputs}
     problems = []

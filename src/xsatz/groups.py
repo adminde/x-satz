@@ -2,7 +2,7 @@
 
 A group is configured once and serves three purposes: ``xsatz parts`` engraves its score,
 ``xsatz audio`` mixes its parts louder than the rest, and the distribution gives its files to
-the sections that play one of its parts (ADR 0012).
+the sections that play one of its parts.
 """
 
 from __future__ import annotations

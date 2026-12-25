@@ -55,7 +55,7 @@ MusicXML ──▶ prepare ──▶ MuseScore import ──▶ edit ──▶ M
 
 A problem is solved in the earliest stage that can solve it: the style first, then the
 MusicXML, then MuseScore's own file, then the PDF. The reasons and findings behind every
-stage are recorded in [ADR 0008](docs/adr/0008-musescore-4-and-the-stages-around-it.md).
+stage are recorded in [ADR 0005](docs/adr/0005-musescore-4-engraves-in-stages.md).
 
 ## Requirements
 
@@ -122,7 +122,7 @@ next to every part, in the state its PDF was exported from. Every part is set on
 a staff space of 1.75 mm and 12 staff spaces between its systems. When a third page would
 hold only one or two systems, X-Satz tries 10 and then 8 staff spaces. A part that still needs more
 than two pages is kept, and X-Satz prints a warning. The reasons are recorded in
-[ADR 0009](docs/adr/0009-layout-of-the-full-score-and-the-parts.md).
+[ADR 0006](docs/adr/0006-one-design-for-full-score-parts-and-group-scores.md).
 
 ### Groups
 
@@ -138,7 +138,8 @@ score, at the staff size of the parts, 1.75 mm, with its systems laid out anew a
 pages as it needs. Rehearsal marks, tempi and section titles stand above its top staff even
 when the top part of the full score is not in the group. In a group mix the parts outside the
 group play as much softer as in a practice MP3, and the count-in plays as loud as the music.
-The reasons are recorded in [ADR 0012](docs/adr/0012-group-scores-and-group-mixes.md).
+The reasons are recorded in [ADR 0006](docs/adr/0006-one-design-for-full-score-parts-and-group-scores.md)
+and [ADR 0007](docs/adr/0007-practice-files-play-the-score-as-written.md).
 
 ## Distributing to the sections
 
@@ -282,7 +283,7 @@ checks everything, and a single problem stops the whole archive:
 First the copies are deleted, then the folders of the piece in the sections with
 `flat = false`, which are empty by then, and last the folder of the piece is moved. A run
 that stops halfway, because a file is locked, for example, can simply be repeated. The
-reasons are recorded in [ADR 0011](docs/adr/0011-distribute-the-files-to-the-sections.md).
+reasons are recorded in [ADR 0008](docs/adr/0008-distribute-to-the-sections-and-archive.md).
 
 ## Configuration
 

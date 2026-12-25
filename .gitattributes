@@ -55,5 +55,5 @@
 *.ogg     binary
 *.flac    binary
 
-# Third-party assets (ADR 0004): byte for byte as published, shown as vendored on GitHub
+# Third-party assets: byte for byte as published, shown as vendored on GitHub
 libs/*/*/** -text linguist-vendored

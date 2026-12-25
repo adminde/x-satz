@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate of the repository, the one check before every push and merge (ADR 0007).
+"""Gate of the repository, the one check before every push and merge.
 
 Exit 0 green, 1 red, 2 environment error.
 
@@ -100,7 +100,7 @@ def stage_render() -> int:
             if doc.page_count < 1:
                 return RED
         # The group leaves out the top part, which holds the section title "Intro", so its
-        # score shows whether MuseScore still draws the texts of a hidden part (ADR 0012).
+        # score shows whether MuseScore still draws the texts of a hidden part.
         groups = [Group("Percussion", ["Drum Kit", "Timpani"])]
         parts = render_parts(PARTS_FIXTURE, out, groups=groups)
         if not parts.ok or len(parts.groups) != 1:

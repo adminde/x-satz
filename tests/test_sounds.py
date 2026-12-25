@@ -25,7 +25,7 @@ from xsatz.sounds import (
 )
 from xsatz.xmlinfo import timeline
 
-# The transpositions of a band whose brass read in C and play in B flat (ADR 0010).
+# The transpositions of a band whose brass read in C and play in B flat.
 B_FLAT = {"brass.trumpet": -2, "brass.trombone": -2, "brass.tuba": -14}
 
 

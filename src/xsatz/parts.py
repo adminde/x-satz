@@ -1,6 +1,6 @@
-"""Parts: one PDF per instrument, extracted from the full score by MuseScore (ADR 0009).
+"""Parts: one PDF per instrument, extracted from the full score by MuseScore.
 
-The scores of the groups of parts are made here as well, from the same import (ADR 0012).
+The scores of the groups of parts are made here as well, from the same import.
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ class PartsResult:
     prepared: PrepareResult | None = None
     # Left page margin of the parts in points, where the logo starts.
     margin: float = 0.0
-    # The scores of the groups (ADR 0012) and their left page margin in points.
+    # The scores of the groups and their left page margin in points.
     groups: list[Part] = field(default_factory=list)
     group_margin: float = 0.0
 
@@ -122,7 +122,7 @@ def render_parts(
     """Render every part of ``source`` as a PDF of its own, and the score of every group.
 
     Without ``out_dir`` the parts are written next to ``source``. MuseScore imports a prepared
-    copy with the score style, as for the full score (ADR 0008), and extracts the parts from
+    copy with the score style, as for the full score, and extracts the parts from
     its file. Each part gets the part style and is exported. A part whose last page beyond
     MAX_PAGES holds no more than OVERFLOW_SYSTEMS systems is exported again with its systems
     closer, at each of the FALLBACK_DISTANCES in turn.
@@ -133,8 +133,8 @@ def render_parts(
 
     Every group of ``groups`` that holds some but not all parts of the piece gets a score of
     its own, ``<stem> - <group>.pdf``: the imported score with the other parts hidden, in the
-    group style, arranged and fitted like a part but with as many pages as it needs
-    (ADR 0012). Raises ValueError for a group with the name of a part.
+    group style, arranged and fitted like a part but with as many pages as it needs.
+    Raises ValueError for a group with the name of a part.
     """
     source = Path(source)
     out_dir = Path(out_dir) if out_dir is not None else source.parent
@@ -262,7 +262,7 @@ def write_group_style(target: Path, name: str) -> Path:
 
     A group score is set at the size of the parts, so that the players read the same notes
     in both, on the landscape page of the full score, like the group scores the musical
-    director set by hand (ADR 0012). The running header names the group, because MuseScore
+    director set by hand. The running header names the group, because MuseScore
     knows no part name in a full score.
     """
     style = ET.parse(default_part_style())

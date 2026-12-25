@@ -1,4 +1,4 @@
-"""Listings of files and the operations of a plan on them (ADR 0005).
+"""Listings of files and the operations of a plan on them.
 
 An operation that copies, moves or deletes files of the band is planned from a listing of
 the files and folders it concerns and touches nothing; the plan is carried out apart from

@@ -1,4 +1,4 @@
-"""Tags of the MP3s that are distributed to the sections (ADR 0011).
+"""Tags of the MP3s that are distributed to the sections.
 
 A player shows the tags instead of the file name. The title is the piece, with the label of
 a variant in brackets, so that two files of one part in one album can be told apart. The

@@ -1,6 +1,6 @@
-"""Turn a prepared copy of a MusicXML file into the copy MuseScore plays (ADR 0010).
+"""Turn a prepared copy of a MusicXML file into the copy MuseScore plays.
 
-The engraving copy of ADR 0008 prints what the players read. The sounding copy always puts
+The engraving copy prints what the players read. The sounding copy always puts
 the percussion on General MIDI drum keys and marks the unisons of parts with the same
 samples. Everything else is played as written, unless the audio settings transpose
 instruments or ask for a count-in.
@@ -204,7 +204,7 @@ def transpose_to_sounding(root: ET.Element, transpose: dict[str, int]) -> list[s
     """Add the semitones of ``transpose`` to the transposition of the pitched parts.
 
     A band whose brass read in C but play in B flat sounds a whole tone lower than Dorico
-    exports, its sousaphone a ninth (ADR 0010). Returns the ids of the parts changed.
+    exports, its sousaphone a ninth. Returns the ids of the parts changed.
     """
     sounds = _sounds(root)
     changed = []
@@ -254,7 +254,7 @@ def _drum_key(sound: str, name: str, head: str) -> int | None:
 def drum_keys(root: ET.Element, result: SoundsResult) -> None:
     """Give every percussion entry the General MIDI key of its sound.
 
-    The engraving copy numbers the entries of a kit only to tell them apart (ADR 0008). An
+    The engraving copy numbers the entries of a kit only to tell them apart. An
     open or half open hi-hat gets an entry of its own with the open hi-hat key. The notes of
     a single instrument name their instrument, because without it MuseScore plays a note at
     the key of its staff position.
