@@ -191,7 +191,8 @@ def _render_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
                 titles = res.prepared.titles if res.prepared else None
                 block = [titles.label, *titles.lines] if titles else []
                 stamp = stamp_logo(res.outputs[0], logo, color, title_block=block, rules=_rules(a))
-                print(f"      logo on {stamp.pages} pages, {stamp.rules} header rules")
+                drawn = f", {stamp.rules} rules" if _rules(a) else ""
+                print(f"      logo on {stamp.pages} pages{drawn}")
                 for warning in stamp.warnings:
                     print(f"      WARNING: {warning}")
             if not _distribute(a, f, outputs_of_render(res)):
@@ -498,14 +499,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--color",
         type=parse_color,
-        help="accent colour of the header rule as #RRGGBB "
+        help="accent colour of the rules that --rules draws, as #RRGGBB "
         "(default: [theme] color of x-satz.conf, else taken from the logo)",
     )
     s.add_argument(
         "--rules",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="rules under title block and header (default: [theme] rules)",
+        help="draw rules under title block and header, needs a logo (default: [theme] rules)",
     )
     s.add_argument("--out", type=Path, help="output directory (default: next to each input)")
     s.add_argument("--fmt", default="pdf", help="pdf, png, mscz, mid, musicxml ...")
@@ -528,14 +529,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--color",
         type=parse_color,
-        help="accent colour of the header rule as #RRGGBB "
+        help="accent colour of the rules that --rules draws, as #RRGGBB "
         "(default: [theme] color of x-satz.conf, else taken from the logo)",
     )
     s.add_argument(
         "--rules",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="rules under title block and header (default: [theme] rules)",
+        help="draw rules under title block and header, needs a logo (default: [theme] rules)",
     )
     s.add_argument("--out", type=Path, help="output directory (default: next to each input)")
     s.add_argument(

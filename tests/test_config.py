@@ -115,6 +115,7 @@ def test_wrong_dicts_are_errors_without_a_file_name(tmp_path, data, message):
 def test_example_file_is_valid_and_leaves_the_theme_to_the_user():
     settings = read_settings(EXAMPLE)
     assert settings.logo is None and settings.color is None
+    assert settings.rules is False
 
 
 def test_example_file_holds_the_audio_of_a_b_flat_band():
