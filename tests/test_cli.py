@@ -34,7 +34,7 @@ def _parts_with_theme(monkeypatch, tmp_path, pages=2, positions=True):
         return found
 
     def stamp_logo(pdf, logo, color=None, **options):
-        stamped.update(logo=logo, color=color)
+        stamped.update(logo=logo, color=color, rules=options["rules"])
         stamped.setdefault("margins", {})[Path(pdf).stem] = options["margin"]
         return theme.StampResult(Path(pdf), Path(logo), pages, pages, color or (0, 0, 0))
 
@@ -65,6 +65,27 @@ def test_options_win_over_the_settings_file(tmp_path, monkeypatch):
 
     assert stamped["logo"] == tmp_path / "other.svg"
     assert stamped["color"] == (1.0, 1.0, 1.0)
+
+
+@pytest.mark.parametrize(
+    ("setting", "options", "rules"),
+    [
+        ("", [], False),
+        ("rules = true\n", [], True),
+        ("rules = true\n", ["--no-rules"], False),
+        ("", ["--rules"], True),
+    ],
+)
+def test_rules_come_from_the_option_else_the_settings_file(
+    tmp_path, monkeypatch, setting, options, rules
+):
+    conf = tmp_path / "x-satz.conf"
+    conf.write_text(f'[theme]\nlogo_path = "logo.svg"\n{setting}', encoding="utf-8")
+    stamped = _parts_with_theme(monkeypatch, tmp_path)
+
+    assert main(["parts", str(FIXTURE), *options], settings_file=conf) == 0
+
+    assert stamped["rules"] is rules
 
 
 def test_broken_settings_file_stops_with_an_error(tmp_path, capsys):

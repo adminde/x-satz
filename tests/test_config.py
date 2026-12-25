@@ -20,6 +20,11 @@ def test_theme_with_a_logo_relative_to_the_file(tmp_path):
     assert settings == Settings(logo=tmp_path / "design" / "logo.svg", color="#711611")
 
 
+def test_rules_are_off_unless_the_theme_turns_them_on():
+    assert Settings().rules is False
+    assert settings_from_dict({"theme": {"rules": True}}).rules is True
+
+
 def test_missing_file_and_empty_values_give_empty_settings(tmp_path):
     assert read_settings(tmp_path / "x-satz.conf") == Settings()
     conf = tmp_path / "x-satz.conf"
@@ -97,6 +102,7 @@ def test_with_a_path_the_sections_still_need_a_root(tmp_path):
         ({"brand": {}}, r"unknown section \[brand\]"),
         ({"theme": {"logos": "a.svg"}}, "unknown key 'logos' in \\[theme\\]"),
         ({"output": {"midi": "yes"}}, r"\[output\] midi must be true or false"),
+        ({"theme": {"rules": "no"}}, r"\[theme\] rules must be true or false"),
         ({"audio": {"reverb": 2}}, r"\[audio\] reverb must be from 0 to 1"),
     ],
 )

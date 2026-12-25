@@ -296,12 +296,14 @@ options win over the file.
 [theme]
 logo_path = "brand/logo.svg"   # relative to the folder of x-satz.conf
 color = "#D6001C"
+rules = true
 ```
 
 | `x-satz.conf` | Option | Meaning |
 |---|---|---|
 | `[theme] logo_path` | `--logo` | Logo stamped into title block and running header, PNG or SVG. In an SVG, convert text to paths. Without a logo the PDF has none. |
 | `[theme] color` | `--color` | Accent colour of the rules as `#RRGGBB`. Without it X-Satz takes the accent colour of the logo. |
+| `[theme] rules` | `--rules`, `--no-rules` | `true` draws a rule under title block and running header. Without it the PDFs have none. |
 | `[output] mscz` | `--mscz`, `--no-mscz` | `true` writes MuseScore's file next to every PDF of `render` and `parts`. |
 | `[output] midi` | `--midi`, `--no-midi` | `true` makes `audio` write every file as MIDI as well. |
 | `[distribute] root_path` | | Folder that holds the folders of the sections, relative to the folder of `x-satz.conf` |

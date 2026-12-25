@@ -22,7 +22,7 @@ SETTINGS_FILE = "x-satz.conf"
 # Sections and keys the settings file may hold. Anything else is most likely a typo, which
 # would otherwise be ignored without a word. The keys of [groups] are the names of the groups.
 KEYS: dict[str, set[str] | None] = {
-    "theme": {"logo_path", "color"},
+    "theme": {"logo_path", "color", "rules"},
     "audio": {"softer", "reverb", "count_in", "transpose", "sounds", "soundfont_path", "tags"},
     "output": {"mscz", "midi"},
     "distribute": {
@@ -49,6 +49,8 @@ DYNAMICS = {"ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"}
 class Settings:
     logo: Path | None = None
     color: str | None = None
+    # Whether the PDFs get the rules under the title block and the running header.
+    rules: bool = False
     audio: AudioSettings = field(default_factory=AudioSettings)
     # Whether render and parts write MuseScore's file next to every PDF.
     mscz: bool = False
@@ -99,6 +101,8 @@ def settings_from_dict(data: dict, path: str | Path | None = None) -> Settings:
     theme = data.get("theme", {})
     logo = str(theme.get("logo_path", "")).strip()
     color = str(theme.get("color", "")).strip()
+    if not isinstance(theme.get("rules", False), bool):
+        raise ValueError("[theme] rules must be true or false")
     try:
         audio = _audio(data.get("audio", {}), path)
     except (TypeError, ValueError) as exc:
@@ -123,6 +127,7 @@ def settings_from_dict(data: dict, path: str | Path | None = None) -> Settings:
     return Settings(
         logo=_resolve(logo, path) if logo else None,
         color=color or None,
+        rules=theme.get("rules", False),
         audio=audio,
         mscz=output.get("mscz", False),
         midi=output.get("midi", False),
