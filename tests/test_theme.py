@@ -1,11 +1,12 @@
 import base64
 import io
+from threading import Thread
 
 import pymupdf
 import pytest
 from PIL import Image, ImageDraw
 
-from xsatz.theme import parse_color, stamp_logo
+from xsatz.theme import load_logo, parse_color, stamp_logo
 
 
 @pytest.fixture
@@ -39,7 +40,7 @@ def score(tmp_path):
 def test_logo_on_every_page_and_rule_under_the_header(score, logo):
     before = logo.read_bytes()
 
-    result = stamp_logo(score, logo, rules=True)
+    result = stamp_logo(score, load_logo(logo), rules=True)
 
     assert (result.pages, result.rules) == (2, 1)
     doc = pymupdf.open(score)
@@ -62,7 +63,7 @@ def test_logo_on_every_page_and_rule_under_the_header(score, logo):
 
 
 def test_configured_colour_wins_over_the_logo(score, logo):
-    result = stamp_logo(score, logo, color=parse_color("#1E50A0"), rules=True)
+    result = stamp_logo(score, load_logo(logo), color=parse_color("#1E50A0"), rules=True)
 
     assert result.color == pytest.approx((0x1E / 255, 0x50 / 255, 0xA0 / 255))
     second = pymupdf.open(score)[1]
@@ -87,7 +88,7 @@ def test_logo_stays_inside_the_printable_area(tmp_path, logo):
     doc.new_page(width=842, height=595).insert_text((300, 22), "Example March", fontsize=24)
     doc.save(path)
 
-    stamp_logo(path, logo)
+    stamp_logo(path, load_logo(logo))
 
     page = pymupdf.open(path)[0]
     (rect,) = page.get_image_rects(page.get_images()[0][0])
@@ -105,9 +106,9 @@ def test_svg_logo_is_stamped_as_vector_and_cut_to_its_drawing(score, tmp_path):
     logo = tmp_path / "logo.svg"
     logo.write_text(SVG.format(extra=""), encoding="utf-8")
 
-    result = stamp_logo(score, logo)
+    result = stamp_logo(score, load_logo(logo))
 
-    assert result.warnings == []
+    assert load_logo(logo).warnings == []
     assert result.color[0] > 0.6 and result.color[1] < 0.2
     first = pymupdf.open(score)[0]
     assert first.get_images() == []  # no raster image, the drawing stays vector
@@ -122,14 +123,13 @@ def test_svg_logo_is_stamped_as_vector_and_cut_to_its_drawing(score, tmp_path):
     assert (right - left) / (max(r.y1 for r in strokes) - min(r.y0 for r in strokes)) > 1.5
 
 
-def test_svg_logo_with_text_warns_about_the_substitute_font(score, tmp_path):
+def test_svg_logo_with_text_warns_about_the_substitute_font(tmp_path):
     logo = tmp_path / "logo.svg"
     logo.write_text(SVG.format(extra='<text x="100" y="210">BAND</text>'), encoding="utf-8")
 
-    result = stamp_logo(score, logo)
+    (warning,) = load_logo(logo).warnings
 
-    assert len(result.warnings) == 1
-    assert "paths" in result.warnings[0]
+    assert "paths" in warning
 
 
 def test_svg_with_embedded_images_is_stamped_as_one_small_image(score, tmp_path):
@@ -146,7 +146,7 @@ def test_svg_with_embedded_images_is_stamped_as_one_small_image(score, tmp_path)
         encoding="utf-8",
     )
 
-    stamp_logo(score, logo)
+    stamp_logo(score, load_logo(logo))
 
     for page in pymupdf.open(score):
         (image,) = page.get_images(full=True)
@@ -156,7 +156,7 @@ def test_svg_with_embedded_images_is_stamped_as_one_small_image(score, tmp_path)
 
 
 def test_title_block_gets_a_rule_between_it_and_the_music(score, logo):
-    result = stamp_logo(score, logo, title_block=["Full Score"], rules=True)
+    result = stamp_logo(score, load_logo(logo), title_block=["Full Score"], rules=True)
 
     assert result.rules == 2
     first = pymupdf.open(score)[0]
@@ -167,7 +167,7 @@ def test_title_block_gets_a_rule_between_it_and_the_music(score, logo):
 
 
 def test_only_the_logo_is_stamped_unless_rules_are_wanted(score, logo):
-    result = stamp_logo(score, logo, title_block=["Full Score"])
+    result = stamp_logo(score, load_logo(logo), title_block=["Full Score"])
 
     assert result.rules == 0
     for page in pymupdf.open(score):
@@ -184,14 +184,45 @@ def test_no_title_block_rule_without_room(tmp_path, logo):
     page.insert_text((100, 100), "Intro", fontsize=10)
     doc.save(path)
 
-    result = stamp_logo(path, logo, title_block=["Full Score"], rules=True)
+    result = stamp_logo(path, load_logo(logo), title_block=["Full Score"], rules=True)
 
     assert result.rules == 0
 
 
-def test_missing_logo_is_an_error(score, tmp_path):
+@pytest.mark.parametrize("kind", ["png", "svg"])
+def test_a_logo_loaded_once_looks_the_same_in_every_pdf(tmp_path, score, logo, kind):
+    if kind == "svg":
+        logo = tmp_path / "logo.svg"
+        logo.write_text(SVG.format(extra=""), encoding="utf-8")
+    loaded = load_logo(logo)
+    copies = [tmp_path / f"{name}.pdf" for name in ("one", "two", "alone")]
+    for copy in copies:
+        copy.write_bytes(score.read_bytes())
+
+    stamp_logo(copies[0], loaded)
+    # A server that uses the package stamps every PDF in a thread of its own.
+    thread = Thread(target=stamp_logo, args=(copies[1], loaded))
+    thread.start()
+    thread.join()
+    stamp_logo(copies[2], load_logo(logo))
+
+    one, two, alone = ([p.get_pixmap(dpi=150).samples for p in pymupdf.open(c)] for c in copies)
+    assert one == two == alone
+    assert one != [p.get_pixmap(dpi=150).samples for p in pymupdf.open(score)]
+
+
+def test_missing_logo_is_an_error(tmp_path):
     with pytest.raises(FileNotFoundError):
-        stamp_logo(score, tmp_path / "missing.png")
+        load_logo(tmp_path / "missing.png")
+
+
+@pytest.mark.parametrize("name", ["logo.png", "logo.svg"])
+def test_a_logo_that_cannot_be_read_is_an_error(tmp_path, name):
+    broken = tmp_path / name
+    broken.write_text("no picture", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="logo cannot be read"):
+        load_logo(broken)
 
 
 def test_logo_shrinks_to_fit_left_of_a_long_title(tmp_path, logo):
@@ -200,7 +231,7 @@ def test_logo_shrinks_to_fit_left_of_a_long_title(tmp_path, logo):
     doc.new_page(width=595, height=842).insert_text((70, 60), "A Long Example", fontsize=24)
     doc.save(path)
 
-    stamp_logo(path, logo, margin=42)
+    stamp_logo(path, load_logo(logo), margin=42)
 
     page = pymupdf.open(path)[0]
     (title,) = page.search_for("A Long Example")
@@ -219,7 +250,7 @@ def test_title_block_is_measured_by_its_glyphs_for_the_rule(tmp_path, logo):
     page.insert_text((100, 112.5), "Intro", fontsize=10)
     doc.save(path)
 
-    result = stamp_logo(path, logo, margin=42, title_block=["Horn"], rules=True)
+    result = stamp_logo(path, load_logo(logo), margin=42, title_block=["Horn"], rules=True)
 
     assert result.rules == 1
     (line,) = [d for d in pymupdf.open(path)[0].get_drawings() if d["items"][0][0] == "l"]

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from xsatz import __version__, musescore
 from xsatz.config import SETTINGS_FILE, Settings, read_settings
-from xsatz.theme import parse_color
+from xsatz.theme import Logo, parse_color
 
 if TYPE_CHECKING:
     from xsatz.distribute import Output, Plan
@@ -161,14 +161,28 @@ def _cmd_render(a: argparse.Namespace) -> int:
         return _render_files(a, out, logo, color)
 
 
-def _render_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
+def _load_logo(path: Path) -> Logo:
+    """The logo for all PDFs of the command, with its warnings printed."""
+    from xsatz.theme import load_logo
+
+    logo = load_logo(path)
+    for warning in logo.warnings:
+        print(f"WARNING: {warning}")
+    return logo
+
+
+def _render_files(a: argparse.Namespace, out: Path | None, logo_path, color) -> int:
     from xsatz.distribute import outputs_of_render
     from xsatz.render import default_style, render
     from xsatz.theme import stamp_logo
 
     print("MuseScore:", musescore.version())
     style = None if a.raw else (a.style or default_style())
-    logo = None if a.raw else logo
+    try:
+        logo = _load_logo(logo_path) if logo_path and a.fmt == "pdf" and not a.raw else None
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"ERROR: {exc}")
+        return 2
     failed = 0
     for f in a.files:
         if not _precheck(a, f):
@@ -187,14 +201,12 @@ def _render_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
                 print(f"      MuseScore file: {res.mscz}")
             if res.prepared and a.fmt == "pdf" and not res.positions:
                 print("      WARNING: the PDF holds no positions of its bars")
-            if logo and a.fmt == "pdf":
+            if logo:
                 titles = res.prepared.titles if res.prepared else None
                 block = [titles.label, *titles.lines] if titles else []
                 stamp = stamp_logo(res.outputs[0], logo, color, title_block=block, rules=_rules(a))
                 drawn = f", {stamp.rules} rules" if _rules(a) else ""
                 print(f"      logo on {stamp.pages} pages{drawn}")
-                for warning in stamp.warnings:
-                    print(f"      WARNING: {warning}")
             if not _distribute(a, f, outputs_of_render(res)):
                 failed += 1
         else:
@@ -217,12 +229,17 @@ def _cmd_parts(a: argparse.Namespace) -> int:
         return _parts_files(a, out, logo, color)
 
 
-def _parts_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
+def _parts_files(a: argparse.Namespace, out: Path | None, logo_path, color) -> int:
     from xsatz.distribute import outputs_of_parts
     from xsatz.parts import MAX_PAGES, render_parts
     from xsatz.theme import stamp_logo
 
     print("MuseScore:", musescore.version())
+    try:
+        logo = _load_logo(logo_path) if logo_path else None
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"ERROR: {exc}")
+        return 2
     failed = 0
     for f in a.files:
         if not _precheck(a, f):
@@ -252,7 +269,7 @@ def _parts_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
             if not part.positions:
                 print("      WARNING: the PDF holds no positions of its bars")
             if logo:
-                stamp = stamp_logo(
+                stamp_logo(
                     part.output,
                     logo,
                     color,
@@ -260,8 +277,6 @@ def _parts_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
                     title_block=[part.name, *lines],
                     rules=_rules(a),
                 )
-                for warning in stamp.warnings:
-                    print(f"      WARNING: {warning}")
             if part.breaks:
                 print(f"      {part.breaks} system breaks before texts at the right margin")
             if fits and part.pages > MAX_PAGES:

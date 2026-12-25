@@ -33,13 +33,19 @@ def _parts_with_theme(monkeypatch, tmp_path, pages=2, positions=True):
             found.groups.append(parts.Part(group.name, score, 5, 12.0, positions=True))
         return found
 
+    def load_logo(path):
+        stamped.setdefault("loaded", []).append(path)
+        warnings = ["the logo has text"] if path.stem == "text" else []
+        return theme.Logo(path, 1.0, (0, 0, 0), warnings=warnings)
+
     def stamp_logo(pdf, logo, color=None, **options):
-        stamped.update(logo=logo, color=color, rules=options["rules"])
+        stamped.update(logo=logo.path, color=color, rules=options["rules"])
         stamped.setdefault("margins", {})[Path(pdf).stem] = options["margin"]
-        return theme.StampResult(Path(pdf), Path(logo), pages, pages, color or (0, 0, 0))
+        return theme.StampResult(Path(pdf), logo.path, pages, pages, color or (0, 0, 0))
 
     monkeypatch.setattr(musescore, "version", lambda: "4.7")
     monkeypatch.setattr(parts, "render_parts", render_parts)
+    monkeypatch.setattr(theme, "load_logo", load_logo)
     monkeypatch.setattr(theme, "stamp_logo", stamp_logo)
     return stamped
 
@@ -53,6 +59,31 @@ def test_settings_file_gives_logo_and_colour(tmp_path, monkeypatch):
 
     assert stamped["logo"] == tmp_path / "logo.svg"
     assert stamped["color"] == pytest.approx((0x71 / 255, 0x16 / 255, 0x11 / 255))
+
+
+def test_the_logo_is_loaded_once_for_all_scores_and_warns_once(tmp_path, monkeypatch, capsys):
+    stamped = _parts_with_theme(monkeypatch, tmp_path)
+    logo = tmp_path / "text.svg"
+
+    assert main(["parts", str(FIXTURE), str(FIXTURE), "--logo", str(logo)], settings_file=None) == 0
+
+    assert stamped["loaded"] == [logo]
+    assert capsys.readouterr().out.count("the logo has text") == 1
+
+
+@pytest.mark.parametrize("command", ["render", "parts"])
+def test_a_missing_logo_ends_the_command_before_anything_is_set(
+    tmp_path, monkeypatch, capsys, command
+):
+    from xsatz import musescore
+
+    monkeypatch.setattr(musescore, "version", lambda: "4.7")
+    monkeypatch.setattr(musescore, "run", lambda *a, **k: pytest.fail("MuseScore was started"))
+    options = ["--logo", str(tmp_path / "missing.svg"), "--out", str(tmp_path / "out")]
+
+    assert main([command, str(FIXTURE), *options], settings_file=None) == 2
+
+    assert "ERROR: logo not found" in capsys.readouterr().out
 
 
 def test_options_win_over_the_settings_file(tmp_path, monkeypatch):
@@ -341,13 +372,57 @@ def test_render_command_draws_the_rules_only_when_asked_for(
 
     def stamp_logo(pdf, logo, color=None, **options):
         wishes.append(options["rules"])
-        return theme.StampResult(pdf, logo, 13, 13 if options["rules"] else 0, (0, 0, 0))
+        return theme.StampResult(pdf, logo.path, 13, 13 if options["rules"] else 0, (0, 0, 0))
 
     monkeypatch.setattr(musescore, "version", lambda: "MuseScore 4")
     monkeypatch.setattr(render, "render", rendered)
+    monkeypatch.setattr(theme, "load_logo", lambda path: theme.Logo(path, 1.0, (0, 0, 0)))
     monkeypatch.setattr(theme, "stamp_logo", stamp_logo)
 
     assert main(["render", str(FIXTURE), "--logo", "logo.svg", *options], settings_file=None) == 0
 
     assert wishes == [rules]
     assert line in capsys.readouterr().out
+
+
+def _render_with_logo(monkeypatch, tmp_path) -> dict:
+    """The render command with everything but the command itself replaced."""
+    from xsatz import musescore, render, theme
+
+    calls = {"loaded": [], "stamped": []}
+
+    def rendered(source, *args, **kwargs):
+        return render.RenderResult(Path(source), [tmp_path / "score.pdf"], "")
+
+    def load_logo(path):
+        calls["loaded"].append(path)
+        return theme.Logo(path, 1.0, (0, 0, 0), warnings=["the logo has text"])
+
+    def stamp_logo(pdf, logo, color=None, **options):
+        calls["stamped"].append(logo.path)
+        return theme.StampResult(pdf, logo.path, 1, 0, (0, 0, 0))
+
+    monkeypatch.setattr(musescore, "version", lambda: "MuseScore 4")
+    monkeypatch.setattr(render, "render", rendered)
+    monkeypatch.setattr(theme, "load_logo", load_logo)
+    monkeypatch.setattr(theme, "stamp_logo", stamp_logo)
+    return calls
+
+
+def test_render_loads_the_logo_once_for_all_scores_and_warns_once(tmp_path, monkeypatch, capsys):
+    calls = _render_with_logo(monkeypatch, tmp_path)
+
+    assert main(["render", str(FIXTURE), str(FIXTURE), "--logo", "a.svg"], settings_file=None) == 0
+
+    assert calls == {"loaded": [Path("a.svg")], "stamped": [Path("a.svg")] * 2}
+    assert capsys.readouterr().out.count("WARNING: the logo has text") == 1
+
+
+@pytest.mark.parametrize("options", [["--raw"], ["--fmt", "png"]])
+def test_render_needs_no_logo_for_raw_scores_and_other_formats(tmp_path, monkeypatch, options):
+    calls = _render_with_logo(monkeypatch, tmp_path)
+
+    command = ["render", str(FIXTURE), "--logo", "a.svg", *options]
+    assert main(command, settings_file=None) == 0
+
+    assert calls == {"loaded": [], "stamped": []}

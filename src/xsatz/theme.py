@@ -38,7 +38,6 @@ class StampResult:
     pages: int
     rules: int
     color: Color
-    warnings: list[str] = field(default_factory=list)
 
 
 def parse_color(value: str) -> Color:
@@ -52,14 +51,16 @@ def parse_color(value: str) -> Color:
 
 
 @dataclass
-class _Logo:
+class Logo:
     """A logo ready to stamp: a raster image or a vector page, cut to its visible part."""
 
+    path: Path
     ratio: float
     accent: Color
     image: bytes | None = None
     vector: pymupdf.Document | None = None
     clip: pymupdf.Rect | None = None
+    warnings: list[str] = field(default_factory=list)
 
     def stamp(self, page: pymupdf.Page, rect: pymupdf.Rect) -> None:
         if self.vector is not None:
@@ -68,15 +69,28 @@ class _Logo:
             page.insert_image(rect, stream=self.image)
 
 
-def _load(logo: Path, warnings: list[str]) -> _Logo:
-    if logo.suffix.lower() == ".svg":
-        return _load_svg(logo, warnings)
-    image = Image.open(logo).convert("RGBA")
+def load_logo(path: str | Path) -> Logo:
+    """The logo in the PNG or SVG file ``path``, ready for ``stamp_logo``.
+
+    A large SVG takes many seconds, so a caller with several PDFs loads it once for all.
+    Raises FileNotFoundError without the file and ValueError when it is no readable picture.
+    """
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"logo not found: {path}")
+    try:
+        return _load_svg(path) if path.suffix.lower() == ".svg" else _load_image(path)
+    except (OSError, pymupdf.FileDataError) as exc:
+        raise ValueError(f"logo cannot be read: {path}") from exc
+
+
+def _load_image(path: Path) -> Logo:
+    image = Image.open(path).convert("RGBA")
     box = image.getchannel("A").getbbox() or (0, 0, image.width, image.height)
     image = image.crop(box)
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
-    return _Logo(image.width / image.height, _accent(image), image=buffer.getvalue())
+    return Logo(path, image.width / image.height, _accent(image), image=buffer.getvalue())
 
 
 def _render(page: pymupdf.Page, long_side: int) -> Image.Image:
@@ -86,21 +100,22 @@ def _render(page: pymupdf.Page, long_side: int) -> Image.Image:
     return Image.fromarray(pixels, "RGBA")
 
 
-def _load_svg(logo: Path, warnings: list[str]) -> _Logo:
+def _load_svg(path: Path) -> Logo:
     """An SVG logo as vector page, cut to the area its drawing covers.
 
     An SVG that embeds raster images is stamped as one image of RASTER_SIDE pixels instead.
     Its embedded images are often far larger than the printed logo, and PDF viewers decode
     them anew on every page, so the logo keeps redrawing while the page is shown.
     """
-    source = logo.read_text(encoding="utf-8", errors="ignore")
+    source = path.read_text(encoding="utf-8", errors="ignore")
+    warnings = []
     if "<text" in source:
         # MuPDF draws SVG text only in its built-in fonts, so a logo font would be replaced.
         warnings.append(
-            f"{logo.name} contains text, which is drawn in a substitute font. "
+            f"{path.name} contains text, which is drawn in a substitute font. "
             "Convert the text to paths in the drawing program."
         )
-    vector = pymupdf.open("pdf", pymupdf.open(logo).convert_to_pdf())
+    vector = pymupdf.open("pdf", pymupdf.open(path).convert_to_pdf())
     page = vector[0]
     preview = _render(page, 400)
     box = preview.getchannel("A").getbbox() or (0, 0, preview.width, preview.height)
@@ -108,12 +123,14 @@ def _load_svg(logo: Path, warnings: list[str]) -> _Logo:
     clip = pymupdf.Rect(*(value / scale for value in box)) & page.rect
     accent = _accent(preview.crop(box))
     if "<image" not in source:
-        return _Logo(clip.width / clip.height, accent, vector=vector, clip=clip)
+        ratio = clip.width / clip.height
+        return Logo(path, ratio, accent, vector=vector, clip=clip, warnings=warnings)
     full = _render(page, RASTER_SIDE)
     full = full.crop(full.getchannel("A").getbbox() or (0, 0, full.width, full.height))
     buffer = io.BytesIO()
     full.save(buffer, format="PNG", optimize=True)
-    return _Logo(full.width / full.height, accent, image=buffer.getvalue())
+    ratio = full.width / full.height
+    return Logo(path, ratio, accent, image=buffer.getvalue(), warnings=warnings)
 
 
 def _accent(image: Image.Image) -> tuple[float, float, float]:
@@ -164,7 +181,7 @@ def _title_block_rule(page: pymupdf.Page, block: set[str]) -> float | None:
 
 def stamp_logo(
     pdf: str | Path,
-    logo: str | Path,
+    logo: Logo,
     color: Color | None = None,
     margin: float = 36.0,
     title_block: Sequence[str] = (),
@@ -176,13 +193,9 @@ def stamp_logo(
     colour of the logo. ``margin`` is the left and right page margin. With the texts of the
     title block besides the title, page 1 gets a rule under the title block as well.
     """
-    pdf, logo = Path(pdf), Path(logo)
-    if not logo.is_file():
-        raise FileNotFoundError(f"logo not found: {logo}")
-    warnings: list[str] = []
-    loaded = _load(logo, warnings)
-    ratio = loaded.ratio
-    accent = color if color is not None else loaded.accent
+    pdf = Path(pdf)
+    ratio = logo.ratio
+    accent = color if color is not None else logo.accent
     doc = pymupdf.open(pdf)
     drawn = 0
     for number, page in enumerate(doc):
@@ -201,7 +214,7 @@ def stamp_logo(
                 height = room / ratio
             y = max(top - (height - (bottom - top)) / 2, PRINT_SAFE)
             if height > 0:
-                loaded.stamp(page, pymupdf.Rect(margin, y, margin + height * ratio, y + height))
+                logo.stamp(page, pymupdf.Rect(margin, y, margin + height * ratio, y + height))
             block = {text.strip() for text in title_block if text.strip()}
             rule = _title_block_rule(page, block) if rules and block else None
             if rule is not None:
@@ -216,7 +229,7 @@ def stamp_logo(
         top, bottom = header["bbox"][1], header["bbox"][3]
         height = (bottom - top) * 1.3
         y = max(top - (height - (bottom - top)) / 2, PRINT_SAFE)
-        loaded.stamp(page, pymupdf.Rect(margin, y, margin + height * ratio, y + height))
+        logo.stamp(page, pymupdf.Rect(margin, y, margin + height * ratio, y + height))
         if rules:
             rule = bottom + (bottom - top) * 0.5
             page.draw_line(
@@ -228,4 +241,4 @@ def stamp_logo(
     doc.save(stamped, garbage=3, deflate=True)
     doc.close()
     stamped.replace(pdf)
-    return StampResult(pdf, logo, pages, drawn, accent, warnings)
+    return StampResult(pdf, logo.path, pages, drawn, accent)
