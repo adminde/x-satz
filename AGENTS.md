@@ -122,9 +122,9 @@ TODO or FIXME. Comments and docs are full sentences. If a comment has no real va
 
 Name an ADR by its number only in the documentation and in this file, never in code,
 comments, docstrings, tests, configuration or messages
-([ADR 0001](docs/adr/0001-record-architecture-decisions.md)). A number means nothing to their
-reader and points to the wrong decision once records are merged. Nor point to a decision in
-words, such as "as decided". State the reason itself instead.
+([ADR 0001](docs/adr/0001-record-architecture-decisions.md)). A number means nothing to the
+reader of code or a message and points to the wrong decision once records are merged. Nor
+point to a decision in words, such as "as decided". State the reason itself instead.
 
 ```python
 # Bad: narrates the change and restates the code.
@@ -257,7 +257,7 @@ There is no Dorico reference for the parts, so they are judged by eye. The decis
 findings are recorded in [ADR 0006](docs/adr/0006-one-design-for-full-score-parts-and-group-scores.md).
 
 Deliverable: the parts of the reference piece, accepted by the maintainer, with the part
-style `src/xsatz/styles/part.mss` and the stages of ADR 0006.
+style `src/xsatz/styles/part.mss` and the layout of ADR 0006.
 
 ### What we know about the reference scores
 

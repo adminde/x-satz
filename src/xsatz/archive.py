@@ -7,11 +7,11 @@ when it is shown to be a current copy of a file of the piece, compared as a dist
 compares it, and any other file of the piece in a section is a problem that stops the
 whole archive.
 
-Reading the folders and planning are kept apart: ``survey`` gathers what an
-archive needs to know from a listing of the files, ``plan`` decides from it, and neither
-reads anything. ``survey_on_disk`` lists the local disk for ``survey``, and ``execute``
-carries out a plan there. Another program can list its own storage, plan, and carry out the
-operations of the plan itself.
+Reading the folders and planning are kept apart: ``survey`` gathers what an archive needs to
+know from a listing of the files, ``plan`` decides from it, and neither reads anything.
+``survey_on_disk`` lists the local disk for ``survey``, and ``execute`` carries out a plan
+there. Another program can list its own storage, plan, and carry out the operations of the
+plan itself.
 """
 
 from __future__ import annotations

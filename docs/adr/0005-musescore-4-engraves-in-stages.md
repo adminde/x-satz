@@ -72,7 +72,7 @@ Everything stays free software and runs the same on Windows, Linux and in a cont
 reference score comes out with its page count, its complete content and the design of X-Satz.
 
 X-Satz depends on how MuseScore treats its input, and it edits MuseScore's own file format,
-which is no public interface. Every MuseScore update is checked with the gate, by looking at
-the pages and with the check of the content, and the version is pinned wherever results must
-be reproducible. Rendering starts MuseScore at least twice. MuseScore's own file carries no
-logo, only the PDF does. Comments of the original MusicXML do not reach the copy.
+which is not a public interface. Every MuseScore update is checked with the gate, by looking
+at the pages and with the check of the content, and the version is pinned wherever results
+must be reproducible. Rendering starts MuseScore at least twice. MuseScore's own file
+carries no logo, only the PDF does. Comments of the original MusicXML do not reach the copy.

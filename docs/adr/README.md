@@ -1,7 +1,7 @@
 # Architecture decision records
 
-These records explain *why* X-Satz is built the way it is. Each one describes a decision with
-its context, the decision and its consequences, following Michael Nygard's format. See
+These records explain *why* X-Satz is built the way it is. Each one holds the decisions of
+one topic with their context and their consequences, following Michael Nygard's format. See
 [0001](0001-record-architecture-decisions.md) for why we keep them.
 
 ## When to write one

@@ -554,9 +554,8 @@ def play_unisons_once(mscz: str | Path, front: Collection[int] = ()) -> int:
 
     The groups are the colours ``xsatz.sounds.tag_unisons`` gave the notes. The first part
     of ``front`` in a group sounds, the own part of a practice file or a part of the group
-    of a group mix, otherwise the first part of the group. A
-    silenced note keeps its place in the score and only does not play. Returns the number
-    of notes silenced.
+    of a group mix, otherwise the first part of the group. A silenced note keeps its place
+    in the score and only does not play. Returns the number of notes silenced.
     """
     mscz = Path(mscz)
     entries, name = _read(mscz)

@@ -44,12 +44,14 @@ describes scores and differences in words and figures, without titles, credits o
 the pieces.
 
 We will keep personal and organisational data out of the package, its styles and its tests.
-The documentation only says which band the project comes from. Such data reaches X-Satz at
-run time: the texts of a piece from its MusicXML, everything else, such as the logo, its
-accent colour and everything about the sections of the band, from local configuration or
-command line options. Without a colour of its own, X-Satz takes the accent colour of the
-logo. Local configuration and secrets are git-ignored. An example configuration documents
-every setting with neutral placeholders.
+The documentation only says which band the project comes from, and the metadata of the
+package names the project, its authors and its licence, since it describes the software and
+not the scores. The personal and organisational data of a band reaches X-Satz at run time:
+the texts of a piece from its MusicXML, everything else, such as the logo, its accent colour
+and everything about the sections of the band, from local configuration or command line
+options. Without a colour of its own, X-Satz takes the accent colour of the logo. Local
+configuration and secrets are git-ignored. An example configuration documents every setting
+with neutral placeholders.
 
 We will keep third-party files that X-Satz needs at run time but does not import as code in
 the repository, outside the package: one folder per asset, the files exactly as published,

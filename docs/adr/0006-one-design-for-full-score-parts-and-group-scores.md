@@ -65,11 +65,11 @@ measured outlines of the texts.
 The full score keeps the page, the staff size and the breaks of the export.
 
 The parts are A4 portrait and come from MuseScore's own part extraction of the same import,
-with the part style put in place of the style each part file carries. Every part has the same
-staff size, which never changes to fit the pages, and texts of fixed size are enlarged for
-the larger staff. Every page of a part keeps the same system distance, 12 staff spaces. Only
-when a third page would hold one or two systems, the part is set again at 10 and then at 8
-staff spaces, and back at 12 when neither saves the page. A part that keeps more than two
+with the part style put in place of the style each part file carries. Every part has the
+same staff size, which never changes to fit the pages, and texts of fixed size are enlarged
+for the larger staff. Every page of a part keeps the same system distance, 12 staff spaces.
+Only when a third page would hold one or two systems is the part set again at 10 and then at
+8 staff spaces, and back at 12 when neither saves the page. A part that keeps more than two
 pages is reported, not squeezed further.
 
 After a first export, the section title and the tempo at a rehearsal mark move beside the
@@ -103,7 +103,7 @@ page. A tighter horizontal spacing or smaller margins would be the next levers a
 built.
 
 Rendering the parts starts MuseScore at least three times, and once more for every round of
-arranging and fitting. The extraction output, the style inside a part file and the drawing of
-system texts on the top staff shown are no documented interface of MuseScore, so every update
-is checked by looking at the pages. A band cannot yet ask for a group score where the rule
-gives none, or for none where it gives one.
+arranging and fitting. The extraction output, the style inside a part file and the drawing
+of system texts on the top staff shown are not a documented interface of MuseScore, so every
+update is checked by looking at the pages. A band cannot yet ask for a group score where the
+rule gives none, or for none where it gives one.

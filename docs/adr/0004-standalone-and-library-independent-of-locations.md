@@ -26,8 +26,8 @@ understand the word "path" than "dir" or "folder".
 
 ## Decision
 
-X-Satz is a command line tool that runs standalone, and the same package is a library for
-other Python applications. Neither is a by-product of the other.
+We will build X-Satz as a command line tool that runs standalone, and the same package as a
+library for other Python applications. Neither is a by-product of the other.
 
 We will keep the package free of locations. Every input file or folder is passed in, as an
 argument or on the command line. Output folders are optional, and without one the results go

@@ -43,11 +43,11 @@ def render(
 ) -> RenderResult:
     """Render ``source`` with MuseScore.
 
-    Without ``out_dir`` the result is written next to ``source``. With ``prepared`` MuseScore
-    reads a prepared copy of the MusicXML and the copyright goes into a frame on
-    the first page of MuseScore's file before the export. Otherwise MuseScore
-    reads the original once. With ``mscz`` MuseScore's file of a prepared render is written
-    next to the result as well, so that it can be opened and checked in MuseScore.
+    Without ``out_dir`` the result is written next to ``source``. With ``prepared``
+    MuseScore reads a prepared copy of the MusicXML and the copyright goes into a frame on
+    the first page of MuseScore's file before the export. Otherwise MuseScore reads the
+    original once. With ``mscz`` MuseScore's file of a prepared render is written next to
+    the result as well, so that it can be opened and checked in MuseScore.
     """
     source = Path(source)
     out_dir = Path(out_dir) if out_dir is not None else source.parent

@@ -116,7 +116,7 @@ needs a player that reads the times, such as the one of the Nextcloud app.
 
 A SoundFont named in the settings has to be installed in MuseScore on every machine that
 renders, and a missing one is not reported by MuseScore. A non-free SoundFont is a choice of
-the band, not a dependency of X-Satz. The mixer settings are no documented interface of
+the band, not a dependency of X-Satz. The mixer settings are not a documented interface of
 MuseScore, so every update is checked by listening. A unison of parts sounds as one part,
 softer than two players, while the MIDIs keep every note. The settings are not checked
 against the instrument sounds of a score, so an entry that never matches has no effect.

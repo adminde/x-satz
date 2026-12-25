@@ -1,6 +1,7 @@
 # 0001. Record architecture decisions
 
 Date: 2026-11-07
+Amended: 2026-12-25
 
 ## Status
 
@@ -27,10 +28,10 @@ and points to the wrong decision as soon as records are merged.
 
 ## Decision
 
-We will record every architecture decision as a record of its own in the format of Michael
-Nygard: context, decision and consequences, in full sentences. The folder of the records
-describes how a record is written and keeps the index, grouped by topic and ordered by
-importance.
+We will record architecture decisions in the format of Michael Nygard: context, decision and
+consequences, in full sentences. A record holds the decisions of one topic, each in a
+paragraph of its own. The folder of the records describes how a record is written and keeps
+the index, grouped by topic and ordered by importance.
 
 We will state decisions in general terms. The context may cite findings, measurements and the
 files they came from as evidence. Decision and consequences say what we do and why, and name
@@ -54,9 +55,18 @@ written.
 The reason behind every fundamental rule can be read up, and agents can see before a
 deviation that they touch a decision. A renamed file or setting changes no record.
 
-Every fundamental decision costs a record and a line in the index. The index is maintained by
-hand, and nothing checks that every record is listed or that no number appears in the code.
-Reviews have to check both.
+Every fundamental decision costs a paragraph in the record of its topic, or a new record
+with a line in the index. The index is maintained by hand, and nothing checks that every
+record is listed or that no number appears in the code. Reviews have to check both.
 
 An amended record always states the decision in force. The earlier wording is only found in
 the history of git.
+
+## Amendments
+
+- 2026-12-21: Accepted records may be amended with the explicit approval of the maintainer,
+  with the line `Amended:` and a section "Amendments", instead of never being rewritten. A
+  renamed file or a refined rule no longer needs a record of its own. Approved by the
+  maintainer.
+- 2026-12-25: A record holds the decisions of one topic instead of a single decision, so that
+  a reader finds everything about a topic in one place. Approved by the maintainer.

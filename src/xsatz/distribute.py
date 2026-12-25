@@ -7,10 +7,10 @@ from the names of files that exist already. Everything is checked before the fir
 copied, and a single problem stops the whole distribution. A check of a whole folder of
 pieces lists what does not fit, to be put right by hand.
 
-``collect``, ``plan`` and ``check`` read nothing: they work on a listing of the files,
-so that another application can plan a distribution of files it keeps
-elsewhere and carry it out itself. ``collect_on_disk``, ``plan_on_disk`` and
-``check_on_disk`` list the local disk for them, and ``execute`` carries out a plan there.
+``collect``, ``plan`` and ``check`` read nothing: they work on a listing of the files, so
+that another application can plan a distribution of files it keeps elsewhere and carry it
+out itself. ``collect_on_disk``, ``plan_on_disk`` and ``check_on_disk`` list the local disk
+for them, and ``execute`` carries out a plan there.
 """
 
 from __future__ import annotations
