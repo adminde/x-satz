@@ -37,6 +37,11 @@ def _theme(a: argparse.Namespace) -> tuple[Path | None, tuple[float, float, floa
     return logo, color
 
 
+def _rules(a: argparse.Namespace) -> bool:
+    """Whether the PDFs get the rules of the theme: the option, else the settings."""
+    return a.rules if a.rules is not None else a.settings.rules
+
+
 def _mscz(a: argparse.Namespace) -> bool:
     """Whether to keep MuseScore's files: the option, else the settings."""
     return a.mscz if a.mscz is not None else a.settings.mscz
@@ -185,8 +190,9 @@ def _render_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
             if logo and a.fmt == "pdf":
                 titles = res.prepared.titles if res.prepared else None
                 block = [titles.label, *titles.lines] if titles else []
-                stamp = stamp_logo(res.outputs[0], logo, color, title_block=block)
-                print(f"      logo on {stamp.pages} pages, {stamp.rules} header rules")
+                stamp = stamp_logo(res.outputs[0], logo, color, title_block=block, rules=_rules(a))
+                drawn = f", {stamp.rules} rules" if _rules(a) else ""
+                print(f"      logo on {stamp.pages} pages{drawn}")
                 for warning in stamp.warnings:
                     print(f"      WARNING: {warning}")
             if not _distribute(a, f, outputs_of_render(res)):
@@ -247,7 +253,12 @@ def _parts_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
                 print("      WARNING: the PDF holds no positions of its bars")
             if logo:
                 stamp = stamp_logo(
-                    part.output, logo, color, margin=margin, title_block=[part.name, *lines]
+                    part.output,
+                    logo,
+                    color,
+                    margin=margin,
+                    title_block=[part.name, *lines],
+                    rules=_rules(a),
                 )
                 for warning in stamp.warnings:
                     print(f"      WARNING: {warning}")
@@ -488,8 +499,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--color",
         type=parse_color,
-        help="accent colour of the header rule as #RRGGBB "
+        help="accent colour of the rules that --rules draws, as #RRGGBB "
         "(default: [theme] color of x-satz.conf, else taken from the logo)",
+    )
+    s.add_argument(
+        "--rules",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="draw rules under title block and header, needs a logo (default: [theme] rules)",
     )
     s.add_argument("--out", type=Path, help="output directory (default: next to each input)")
     s.add_argument("--fmt", default="pdf", help="pdf, png, mscz, mid, musicxml ...")
@@ -512,8 +529,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--color",
         type=parse_color,
-        help="accent colour of the header rule as #RRGGBB "
+        help="accent colour of the rules that --rules draws, as #RRGGBB "
         "(default: [theme] color of x-satz.conf, else taken from the logo)",
+    )
+    s.add_argument(
+        "--rules",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="draw rules under title block and header, needs a logo (default: [theme] rules)",
     )
     s.add_argument("--out", type=Path, help="output directory (default: next to each input)")
     s.add_argument(

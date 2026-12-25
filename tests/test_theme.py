@@ -39,7 +39,7 @@ def score(tmp_path):
 def test_logo_on_every_page_and_rule_under_the_header(score, logo):
     before = logo.read_bytes()
 
-    result = stamp_logo(score, logo)
+    result = stamp_logo(score, logo, rules=True)
 
     assert (result.pages, result.rules) == (2, 1)
     doc = pymupdf.open(score)
@@ -62,7 +62,7 @@ def test_logo_on_every_page_and_rule_under_the_header(score, logo):
 
 
 def test_configured_colour_wins_over_the_logo(score, logo):
-    result = stamp_logo(score, logo, color=parse_color("#1E50A0"))
+    result = stamp_logo(score, logo, color=parse_color("#1E50A0"), rules=True)
 
     assert result.color == pytest.approx((0x1E / 255, 0x50 / 255, 0xA0 / 255))
     second = pymupdf.open(score)[1]
@@ -156,7 +156,7 @@ def test_svg_with_embedded_images_is_stamped_as_one_small_image(score, tmp_path)
 
 
 def test_title_block_gets_a_rule_between_it_and_the_music(score, logo):
-    result = stamp_logo(score, logo, title_block=["Full Score"])
+    result = stamp_logo(score, logo, title_block=["Full Score"], rules=True)
 
     assert result.rules == 2
     first = pymupdf.open(score)[0]
@@ -164,6 +164,15 @@ def test_title_block_gets_a_rule_between_it_and_the_music(score, logo):
     (intro,) = first.search_for("Intro")
     (line,) = [d for d in first.get_drawings() if d["items"][0][0] == "l"]
     assert label.y1 < line["rect"].y0 < intro.y0
+
+
+def test_only_the_logo_is_stamped_unless_rules_are_wanted(score, logo):
+    result = stamp_logo(score, logo, title_block=["Full Score"])
+
+    assert result.rules == 0
+    for page in pymupdf.open(score):
+        assert len(page.get_images()) == 1
+        assert page.get_drawings() == []
 
 
 def test_no_title_block_rule_without_room(tmp_path, logo):
@@ -175,7 +184,7 @@ def test_no_title_block_rule_without_room(tmp_path, logo):
     page.insert_text((100, 100), "Intro", fontsize=10)
     doc.save(path)
 
-    result = stamp_logo(path, logo, title_block=["Full Score"])
+    result = stamp_logo(path, logo, title_block=["Full Score"], rules=True)
 
     assert result.rules == 0
 
@@ -210,7 +219,7 @@ def test_title_block_is_measured_by_its_glyphs_for_the_rule(tmp_path, logo):
     page.insert_text((100, 112.5), "Intro", fontsize=10)
     doc.save(path)
 
-    result = stamp_logo(path, logo, margin=42, title_block=["Horn"])
+    result = stamp_logo(path, logo, margin=42, title_block=["Horn"], rules=True)
 
     assert result.rules == 1
     (line,) = [d for d in pymupdf.open(path)[0].get_drawings() if d["items"][0][0] == "l"]

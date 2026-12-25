@@ -1,6 +1,7 @@
 # 0006. One design for the full score, the parts and the group scores
 
 Date: 2026-12-24
+Amended: 2026-12-25
 
 ## Status
 
@@ -56,11 +57,11 @@ would break the systems of a large group after a few bars.
 We will lay out all three documents with styles that ship with the package and one design.
 Every text is set in EB Garamond, kept as a vendored asset, and the fonts of the MusicXML are
 replaced by it. Page 1 carries the title block: the logo left of the centred title, the label
-on the left (the full score, the part or the group), the credits on the right and a rule in
-the accent colour under the block. The copyright stands on page 1 only. Every following page
-carries a running header with the logo, the title, the part or group, the page number with
-the number of pages and a rule. Logo and rules are stamped into the finished PDF at the
-measured outlines of the texts.
+on the left (the full score, the part or the group) and the credits on the right. The
+copyright stands on page 1 only. Every following page carries a running header with the logo,
+the title, the part or group and the page number with the number of pages. When the settings
+ask for it, a rule in the accent colour runs under the title block and the running header.
+Logo and rules are stamped into the finished PDF at the measured outlines of the texts.
 
 The full score keeps the page, the staff size and the breaks of the export.
 
@@ -107,3 +108,9 @@ arranging and fitting. The extraction output, the style inside a part file and t
 of system texts on the top staff shown are not a documented interface of MuseScore, so every
 update is checked by looking at the pages. A band cannot yet ask for a group score where the
 rule gives none, or for none where it gives one.
+
+## Amendments
+
+- 2026-12-25: The rules under the title block and the running header are drawn only when the
+  settings ask for them, since the logo and the space already set the title apart from the
+  music. Approved by the maintainer.

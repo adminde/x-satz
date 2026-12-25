@@ -34,7 +34,7 @@ def _parts_with_theme(monkeypatch, tmp_path, pages=2, positions=True):
         return found
 
     def stamp_logo(pdf, logo, color=None, **options):
-        stamped.update(logo=logo, color=color)
+        stamped.update(logo=logo, color=color, rules=options["rules"])
         stamped.setdefault("margins", {})[Path(pdf).stem] = options["margin"]
         return theme.StampResult(Path(pdf), Path(logo), pages, pages, color or (0, 0, 0))
 
@@ -65,6 +65,27 @@ def test_options_win_over_the_settings_file(tmp_path, monkeypatch):
 
     assert stamped["logo"] == tmp_path / "other.svg"
     assert stamped["color"] == (1.0, 1.0, 1.0)
+
+
+@pytest.mark.parametrize(
+    ("setting", "options", "rules"),
+    [
+        ("", [], False),
+        ("rules = true\n", [], True),
+        ("rules = true\n", ["--no-rules"], False),
+        ("", ["--rules"], True),
+    ],
+)
+def test_rules_come_from_the_option_else_the_settings_file(
+    tmp_path, monkeypatch, setting, options, rules
+):
+    conf = tmp_path / "x-satz.conf"
+    conf.write_text(f'[theme]\nlogo_path = "logo.svg"\n{setting}', encoding="utf-8")
+    stamped = _parts_with_theme(monkeypatch, tmp_path)
+
+    assert main(["parts", str(FIXTURE), *options], settings_file=conf) == 0
+
+    assert stamped["rules"] is rules
 
 
 def test_broken_settings_file_stops_with_an_error(tmp_path, capsys):
@@ -299,3 +320,34 @@ def test_render_command_warns_about_a_score_without_the_positions_of_the_bars(
     assert main(["render", str(FIXTURE)], settings_file=None) == 0
 
     assert "WARNING: the PDF holds no positions of its bars" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("options", "rules", "line"),
+    [
+        ([], False, "logo on 13 pages\n"),
+        (["--rules"], True, "logo on 13 pages, 13 rules\n"),
+    ],
+)
+def test_render_command_draws_the_rules_only_when_asked_for(
+    tmp_path, monkeypatch, capsys, options, rules, line
+):
+    from xsatz import musescore, render, theme
+
+    wishes = []
+
+    def rendered(source, *args, **kwargs):
+        return render.RenderResult(Path(source), [tmp_path / "score.pdf"], "")
+
+    def stamp_logo(pdf, logo, color=None, **options):
+        wishes.append(options["rules"])
+        return theme.StampResult(pdf, logo, 13, 13 if options["rules"] else 0, (0, 0, 0))
+
+    monkeypatch.setattr(musescore, "version", lambda: "MuseScore 4")
+    monkeypatch.setattr(render, "render", rendered)
+    monkeypatch.setattr(theme, "stamp_logo", stamp_logo)
+
+    assert main(["render", str(FIXTURE), "--logo", "logo.svg", *options], settings_file=None) == 0
+
+    assert wishes == [rules]
+    assert line in capsys.readouterr().out

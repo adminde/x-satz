@@ -1,4 +1,4 @@
-"""The theme of a PDF: the band logo and the accent rules stamped into it.
+"""The theme of a PDF: the band logo and, when wanted, accent rules stamped into it.
 
 MuseScore sets every text of the design. Only the logo and the rule come from here, placed
 relative to the texts MuseScore drew, so that a change of the style moves them along.
@@ -168,12 +168,13 @@ def stamp_logo(
     color: Color | None = None,
     margin: float = 36.0,
     title_block: Sequence[str] = (),
+    rules: bool = False,
 ) -> StampResult:
     """Stamp ``logo`` into ``pdf`` in place.
 
-    The header rule takes ``color``, or without it the accent colour of the logo. ``margin``
-    is the left and right page margin. With the texts of the title block besides the title,
-    page 1 gets a rule under the title block as well.
+    With ``rules`` the running header gets a rule in ``color``, or without it in the accent
+    colour of the logo. ``margin`` is the left and right page margin. With the texts of the
+    title block besides the title, page 1 gets a rule under the title block as well.
     """
     pdf, logo = Path(pdf), Path(logo)
     if not logo.is_file():
@@ -183,7 +184,7 @@ def stamp_logo(
     ratio = loaded.ratio
     accent = color if color is not None else loaded.accent
     doc = pymupdf.open(pdf)
-    rules = 0
+    drawn = 0
     for number, page in enumerate(doc):
         spans = _spans(page)
         if number == 0:
@@ -202,12 +203,12 @@ def stamp_logo(
             if height > 0:
                 loaded.stamp(page, pymupdf.Rect(margin, y, margin + height * ratio, y + height))
             block = {text.strip() for text in title_block if text.strip()}
-            rule = _title_block_rule(page, block) if block else None
+            rule = _title_block_rule(page, block) if rules and block else None
             if rule is not None:
                 page.draw_line(
                     (margin, rule), (page.rect.width - margin, rule), color=accent, width=0.6
                 )
-                rules += 1
+                drawn += 1
             continue
         header = next((s for s in spans if PAGE_COUNT.match(s["text"].strip())), None)
         if header is None:
@@ -216,12 +217,15 @@ def stamp_logo(
         height = (bottom - top) * 1.3
         y = max(top - (height - (bottom - top)) / 2, PRINT_SAFE)
         loaded.stamp(page, pymupdf.Rect(margin, y, margin + height * ratio, y + height))
-        rule = bottom + (bottom - top) * 0.5
-        page.draw_line((margin, rule), (page.rect.width - margin, rule), color=accent, width=0.6)
-        rules += 1
+        if rules:
+            rule = bottom + (bottom - top) * 0.5
+            page.draw_line(
+                (margin, rule), (page.rect.width - margin, rule), color=accent, width=0.6
+            )
+            drawn += 1
     pages = len(doc)
     stamped = pdf.with_name(pdf.name + ".stamped")
     doc.save(stamped, garbage=3, deflate=True)
     doc.close()
     stamped.replace(pdf)
-    return StampResult(pdf, logo, pages, rules, accent, warnings)
+    return StampResult(pdf, logo, pages, drawn, accent, warnings)

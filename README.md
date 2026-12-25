@@ -34,8 +34,8 @@ MusicXML export and produces these files on its own, with free software only.
   parts, practice files, group files, videos and the band, checked for complete and consistent names
   first, the MP3s with the tags of the band. `xsatz check` lists what does not fit yet,
   `xsatz archive` takes a piece out of the sections and into the archive.
-- **Designs the title block and running header** with your band's logo and accent colour,
-  passed in as configuration, never stored in the repository.
+- **Designs the title block and running header** with your band's logo and, on request, rules
+  in your accent colour, passed in as configuration, never stored in the repository.
 - **Keeps the page printable:** nothing sits closer than 5 mm to the edge of the paper.
 - **Inspects:** `xsatz info` shows what a MusicXML file carries.
 
@@ -48,8 +48,8 @@ expressed in a style alone:
 
 ```
 MusicXML ──▶ prepare ──▶ MuseScore import ──▶ edit ──▶ MuseScore export ──▶ finish ──▶ PDF
-            (copy of the       (.mscz with       (frames       (PDF, PNG,        (logo and
-             MusicXML)         score style)      MuseScore     MIDI, ...)        header rule)
+            (copy of the       (.mscz with       (frames       (PDF, PNG,        (logo,
+             MusicXML)         score style)      MuseScore     MIDI, ...)        rules)
                                                  needs)
 ```
 
@@ -81,13 +81,13 @@ xsatz doctor                          # checks Python and MuseScore
 ## Quick start
 
 ```
-xsatz render march.musicxml --logo band-logo.png --color "#D6001C"
+xsatz render march.musicxml --logo band-logo.png
 ```
 
 This writes `march.pdf` next to `march.musicxml`. Use `--out DIR` to write somewhere else.
 
 ```
-xsatz parts march.musicxml --logo band-logo.png --color "#D6001C"
+xsatz parts march.musicxml --logo band-logo.png
 ```
 
 This writes one PDF per instrument, such as `march - Trumpet 1.pdf`, next to `march.musicxml`.
@@ -112,13 +112,14 @@ Options of `render`:
 | `--out DIR` | Output directory, default: next to the input |
 | `--fmt FORMAT` | `pdf` (default), `png`, `mscz`, `mid`, `musicxml` and other formats MuseScore writes |
 | `--logo FILE` | Logo for title block and running header, PNG or SVG |
-| `--color #RRGGBB` | Accent colour of the header rule |
+| `--rules` | Draws a rule under title block and running header, needs a logo. `--no-rules` turns it off when `x-satz.conf` turns it on. |
+| `--color #RRGGBB` | Accent colour of these rules |
 | `--style FILE.mss` | Another MuseScore style instead of the X-Satz score style |
 | `--raw` | Renders the original exactly as MuseScore imports it, without stages and style, to see what X-Satz changes |
 | `--mscz` | Also writes MuseScore's file the PDF is exported from, `SCORE.mscz`, to open and check it in MuseScore. Logo and rules are only in the PDF. `--no-mscz` turns it off when `x-satz.conf` turns it on. |
 
-`parts` takes `--out`, `--logo`, `--color` and `--mscz` as well, the last writes `SCORE - PART.mscz`
-next to every part, in the state its PDF was exported from. Every part is set on A4 portrait with
+`parts` takes `--out`, `--logo`, `--rules`, `--color` and `--mscz` as well, the last writes
+`SCORE - PART.mscz` next to every part, in the state its PDF was exported from. Every part is set on A4 portrait with
 a staff space of 1.75 mm and 12 staff spaces between its systems. When a third page would
 hold only one or two systems, X-Satz tries 10 and then 8 staff spaces. A part that still needs more
 than two pages is kept, and X-Satz prints a warning. The reasons are recorded in
@@ -296,12 +297,14 @@ options win over the file.
 [theme]
 logo_path = "brand/logo.svg"   # relative to the folder of x-satz.conf
 color = "#D6001C"
+rules = true
 ```
 
 | `x-satz.conf` | Option | Meaning |
 |---|---|---|
 | `[theme] logo_path` | `--logo` | Logo stamped into title block and running header, PNG or SVG. In an SVG, convert text to paths. Without a logo the PDF has none. |
 | `[theme] color` | `--color` | Accent colour of the rules as `#RRGGBB`. Without it X-Satz takes the accent colour of the logo. |
+| `[theme] rules` | `--rules`, `--no-rules` | `true` draws a rule under title block and running header, which needs a logo. Without it the PDFs have none. |
 | `[output] mscz` | `--mscz`, `--no-mscz` | `true` writes MuseScore's file next to every PDF of `render` and `parts`. |
 | `[output] midi` | `--midi`, `--no-midi` | `true` makes `audio` write every file as MIDI as well. |
 | `[distribute] root_path` | | Folder that holds the folders of the sections, relative to the folder of `x-satz.conf` |
