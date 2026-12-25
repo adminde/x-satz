@@ -1,6 +1,7 @@
 # 0005. MuseScore 4 engraves, X-Satz works in stages around it
 
 Date: 2026-11-07
+Amended: 2026-12-25
 
 ## Status
 
@@ -39,6 +40,13 @@ and tests with the public domain fixture found:
 - MuseScore 4.7.6 engraves and plays a measure as a full bar of its metre as soon as one part
   leaves it without notes. A pickup was set as a whole bar and played late until every part
   had a rest in it.
+- MuseScore exports the outline of every bar it draws, in a run of its own. For the reference
+  piece the outlines matched the bars of the full score and of all ten parts, also where a
+  rest of several bars is drawn as one. It decides on such a rest of a group only while it lays
+  out the page, so its file does not tell which bars it draws, but the export also says when
+  each of them is played. A fermata in one part delays the later bars in that part alone, so
+  the times agree only in copies whose pauses take no time. PDF viewers list an attachment, but not an additional
+  entry of the document information.
 
 ## Decision
 
@@ -58,7 +66,10 @@ and work around it in stages:
 5. **Finish** the PDF with what MuseScore cannot draw, such as the logo and the rules in the
    accent colour, at positions taken from the texts MuseScore drew. A vector logo stays
    vector, and one that embeds raster images is stamped as one image of moderate size,
-   because PDF viewers decode oversized images anew on every page.
+   because PDF viewers decode oversized images anew on every page. The PDF also gets the
+   outline of every bar on its pages, unseen in its document information, so that a player
+   can play the bar a musician points at and show the bars it plays. The outlines count the
+   bars as the practice files do, by their order and not by their number.
 
 A problem is solved in the earliest stage that can solve it: the style first, then the
 MusicXML, then MuseScore's file, then the PDF. Every step names its finding and has a test.
@@ -74,5 +85,12 @@ reference score comes out with its page count, its complete content and the desi
 X-Satz depends on how MuseScore treats its input, and it edits MuseScore's own file format,
 which is not a public interface. Every MuseScore update is checked with the gate, by looking
 at the pages and with the check of the content, and the version is pinned wherever results
-must be reproducible. Rendering starts MuseScore at least twice. MuseScore's own file
-carries no logo, only the PDF does. Comments of the original MusicXML do not reach the copy.
+must be reproducible. Rendering starts MuseScore at least twice, and once more for the
+outlines of the bars. When MuseScore gives none that fit the bars, the PDF is written without
+them and X-Satz says so. MuseScore's own file carries no logo, only the PDF does. Comments of
+the original MusicXML do not reach the copy.
+
+## Amendments
+
+- 2026-12-25: The finished PDF holds the outline of every bar, so that the player of the band
+  can play a bar from the sheet. Approved by the maintainer.

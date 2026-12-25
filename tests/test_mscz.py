@@ -18,6 +18,7 @@ from xsatz.mscz import (
     set_system_distance,
     shrink_blank_lines,
     system_distance,
+    without_pauses,
 )
 from xsatz.sounds import Sound
 
@@ -419,3 +420,16 @@ def test_keep_parts_hides_the_other_parts_and_drops_system_and_page_breaks(tmp_p
         score = ET.fromstring(archive.read("score.mscx")).find("Score")
     assert [part.findtext("show") for part in score.iter("Part")] == ["0", None, "0"]
     assert [b.findtext("subtype") for b in score.iter("LayoutBreak")] == ["section"]
+
+
+def test_marks_that_hold_the_music_take_no_time_in_the_copy(tmp_path):
+    marks = "<Fermata><timeStretch>3</timeStretch></Fermata><Fermata/><Breath/>"
+    path = _mscz(tmp_path / "part.mscz", f"<Measure><voice>{marks}</voice></Measure>")
+    before = path.read_bytes()
+
+    without_pauses(path, tmp_path / "even.mscz")
+
+    voice = _staff(tmp_path / "even.mscz").find("Measure/voice")
+    assert [mark.findtext("timeStretch") for mark in voice.findall("Fermata")] == ["1", "1"]
+    assert voice.findtext("Breath/pause") == "0"
+    assert path.read_bytes() == before

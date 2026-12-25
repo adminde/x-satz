@@ -171,8 +171,8 @@ def tagged(data: bytes, track: Track, settings: TagSettings, cover: Cover | None
 
     The whole band gets the album of the settings, a part or group "<album> – <part>". All
     earlier tags go, the ID3v1 tag at the end as well, so that no player shows an old title,
-    except the times of the bars and rehearsal marks that ``xsatz audio`` wrote, which
-    belong to the music. No track numbers and no year. The tags are written as ID3v2.3,
+    except the times of the bars, rehearsal and tempo marks that ``xsatz audio`` wrote,
+    which belong to the music. No track numbers and no year. The tags are written as ID3v2.3,
     which every player reads, together with the fingerprint of ``data``, ``track``,
     ``settings`` and ``cover``.
     """

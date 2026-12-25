@@ -180,6 +180,8 @@ def _render_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
             print(f"OK    {res.source.name} -> {', '.join(map(str, res.outputs))}")
             if res.mscz and res.mscz not in res.outputs:
                 print(f"      MuseScore file: {res.mscz}")
+            if res.prepared and a.fmt == "pdf" and not res.positions:
+                print("      WARNING: the PDF holds no positions of its bars")
             if logo and a.fmt == "pdf":
                 titles = res.prepared.titles if res.prepared else None
                 block = [titles.label, *titles.lines] if titles else []
@@ -241,6 +243,8 @@ def _parts_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
             )
             if part.mscz:
                 print(f"      MuseScore file: {part.mscz}")
+            if not part.positions:
+                print("      WARNING: the PDF holds no positions of its bars")
             if logo:
                 stamp = stamp_logo(
                     part.output, logo, color, margin=margin, title_block=[part.name, *lines]
@@ -299,7 +303,8 @@ def _audio_files(a: argparse.Namespace, out: Path | None) -> int:
         for shaped in res.shaped:
             print(f"      plays the shaped SoundFont {shaped}")
         if res.timing:
-            print(f"      {len(res.timing.bars)} bars timed")
+            timed = f"{len(res.timing.bars)} bars and {len(res.timing.tempi)} tempo marks timed"
+            print(f"      {timed}")
             for chapter in res.timing.chapters:
                 print(f"      chapter at {chapter.start_ms / 1000:7.1f} s: {chapter.title}")
         elif res.untimed:

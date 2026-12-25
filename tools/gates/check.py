@@ -10,6 +10,8 @@ Stages:
               MuseScore and expects a PDF with at least one page, then renders the parts of
               the self-made fixture and expects one PDF per part with at least one page,
               and writes its MP3s and MIDIs and expects one practice MP3 and MIDI per part.
+              Every PDF has to hold the positions of its bars, also where a group rests for
+              several bars or a part has a fermata of its own, and the MP3s the tempo marks.
               Without MuseScore the stage is "not checked".
 
 A stage that cannot run because a part of the environment is missing is "not checked".
@@ -34,6 +36,14 @@ ROOT = Path(__file__).resolve().parents[2]
 REPORT = ROOT / "tools" / "gates" / "last-run.json"
 FIXTURE = ROOT / "tests" / "fixtures" / "entchen.musicxml"
 PARTS_FIXTURE = ROOT / "tests" / "fixtures" / "dorico_like.musicxml"
+BARS_FIXTURE = ROOT / "tests" / "fixtures" / "rests_and_fermata.musicxml"
+# Every part and group with the bars, counted from 0, whose outline its PDF has to hold.
+BARS_FOUND = [
+    ("Horn 1", [0, 1, 4, 5]),
+    ("Horn 2", [0, 1, 4, 5]),
+    ("Drum", [0, 1, 2, 3, 4, 5]),
+    ("Horns", [0, 1, 4, 5]),
+]
 
 GREEN, RED, ENV, NOT_CHECKED = 0, 1, 2, 3
 VERDICTS = {GREEN: "green", RED: "red", ENV: "environment error", NOT_CHECKED: "not checked"}
@@ -72,6 +82,18 @@ def stage_pytest() -> int:
     return GREEN if proc.returncode == 0 else RED
 
 
+def _bars(pdf: Path) -> list[int]:
+    """The bars whose positions ``pdf`` holds, in the order of the pages."""
+    import pymupdf
+
+    from xsatz.positions import POSITIONS_KEY
+
+    with pymupdf.open(pdf) as doc:
+        information = int(doc.xref_get_key(-1, "Info")[1].split()[0])
+        kind, value = doc.xref_get_key(information, POSITIONS_KEY)
+    return [row[0] for row in json.loads(value)] if kind == "string" else []
+
+
 def stage_render() -> int:
     if not has_module("xsatz"):
         print('xsatz is not installed: python -m pip install -e ".[dev]"')
@@ -99,6 +121,9 @@ def stage_render() -> int:
             print(f"{res.outputs[0].name}: {doc.page_count} page(s)")
             if doc.page_count < 1:
                 return RED
+        if not res.positions:
+            print(f"{res.outputs[0].name} holds no positions of its bars")
+            return RED
         # The group leaves out the top part, which holds the section title "Intro", so its
         # score shows whether MuseScore still draws the texts of a hidden part.
         groups = [Group("Percussion", ["Drum Kit", "Timpani"])]
@@ -110,13 +135,27 @@ def stage_render() -> int:
             print(f"{part.output.name}: {part.pages} page(s)")
         if not all(part.pages >= 1 for part in parts.parts + parts.groups):
             return RED
+        without = [p.output.name for p in parts.parts + parts.groups if not p.positions]
+        if without:
+            print(f"no positions of the bars in {', '.join(without)}")
+            return RED
         with pymupdf.open(parts.groups[0].output) as doc:
             if "Intro" not in doc[0].get_text():
                 print(f"{parts.groups[0].output.name} lost the section title of the top part")
                 return RED
+        # A fermata in one part alone lengthens the bar only there, and MuseScore joins the
+        # rests of a group only while it lays out the page.
+        bars = render_parts(BARS_FIXTURE, out, groups=[Group("Horns", ["Horn*"])])
+        found = [(p.name, _bars(p.output)) for p in bars.parts + bars.groups]
+        if found != BARS_FOUND:
+            print(f"{BARS_FIXTURE.name}: the PDFs hold the bars {found}, not {BARS_FOUND}")
+            return RED
         audio = render_audio(PARTS_FIXTURE, out, midi=True, groups=groups)
         if not audio.ok:
             print(audio.log)
+            return RED
+        if audio.timing is None or not audio.timing.tempi:
+            print(f"{audio.full.name} holds no tempo marks")
             return RED
         mixes = audio.practice + audio.groups
         files = [f for p in mixes for f in (p.mp3, p.midi) if f is not None]

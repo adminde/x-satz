@@ -1,7 +1,9 @@
+import json
 import subprocess
 import zipfile
 from pathlib import Path
 
+import pymupdf
 import pytest
 
 from xsatz import musescore
@@ -15,17 +17,28 @@ SCORE = (
 
 @pytest.fixture
 def fake_musescore(monkeypatch):
-    """Replace the MuseScore call by one that writes the target file given with -o."""
+    """Replace the MuseScore call by one that writes the target file given with -o, and one
+    outline of a bar for a job.
+    """
     calls: list[list[str]] = []
 
     def run(args: list[str], timeout: int = 300) -> subprocess.CompletedProcess[str]:
         calls.append(args)
+        if "-j" in args:
+            for entry in json.loads(Path(args[args.index("-j") + 1]).read_text("utf-8")):
+                outline = '<element id="0" x="200" y="400" sx="600" sy="800" page="0"/>'
+                played = '<events><event elid="0" position="0"/></events>'
+                export = f"<score><elements>{outline}</elements>{played}</score>"
+                Path(entry["out"]).write_text(export)
+            return subprocess.CompletedProcess(args, 0, "", "")
         target = Path(args[args.index("-o") + 1])
         if target.suffix == ".mscz":
             with zipfile.ZipFile(target, "w") as archive:
                 archive.writestr("score.mscx", SCORE)
         else:
-            target.write_text("pdf")
+            doc = pymupdf.open()
+            doc.new_page()
+            doc.save(target)
         return subprocess.CompletedProcess(args, 0, "", "")
 
     monkeypatch.setattr(musescore, "run", run)
@@ -61,7 +74,7 @@ def test_render_reads_a_prepared_copy_and_keeps_the_original(tmp_path, fake_muse
 
     res = render(DORICO_LIKE, tmp_path)
 
-    imports, exports = fake_musescore
+    imports, exports, _ = fake_musescore
     read = Path(imports[-1])
     assert read != DORICO_LIKE
     assert read.name == "dorico_like.musicxml"
@@ -70,7 +83,9 @@ def test_render_reads_a_prepared_copy_and_keeps_the_original(tmp_path, fake_muse
     assert DORICO_LIKE.read_bytes() == before
     # MuseScore imports into its own file, which gets the copyright frame, then exports.
     assert Path(imports[imports.index("-o") + 1]).suffix == ".mscz"
-    assert exports == ["-o", str(tmp_path / "dorico_like.pdf"), imports[imports.index("-o") + 1]]
+    # The PDF is finished in the working directory before it goes to its place.
+    assert Path(exports[1]).name == "dorico_like.pdf" and Path(exports[1]).parent != tmp_path
+    assert exports[2] == imports[imports.index("-o") + 1]
     assert res.copyright_frame
 
 
@@ -91,6 +106,33 @@ def test_musescore_file_is_kept_next_to_the_pdf_on_request(tmp_path, fake_musesc
         assert "copyright" in archive.read("score.mscx").decode("utf-8")
     assert render(DORICO_LIKE, tmp_path / "plain").mscz is None
     assert not (tmp_path / "plain" / "dorico_like.mscz").exists()
+
+
+def test_the_pdf_of_a_prepared_score_holds_the_positions_of_its_bars(tmp_path, fake_musescore):
+    res = render(DORICO_LIKE, tmp_path)
+
+    assert res.positions
+    assert b"[[0,1,1.0,2.0,3.0,4.0]]" in res.outputs[0].read_bytes()
+    assert not render(DORICO_LIKE, tmp_path / "raw", prepared=False).positions
+    assert not render(DORICO_LIKE, tmp_path / "mscz", fmt="mscz").positions
+
+
+def test_an_old_pdf_does_not_pass_for_the_result_of_a_failed_export(tmp_path, monkeypatch):
+    old = tmp_path / "dorico_like.pdf"
+    old.write_bytes(b"old")
+
+    def run(args, timeout=300):
+        if args[-1].endswith(".musicxml"):
+            with zipfile.ZipFile(args[args.index("-o") + 1], "w") as archive:
+                archive.writestr("score.mscx", SCORE)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(musescore, "run", run)
+
+    res = render(DORICO_LIKE, tmp_path)
+
+    assert not res.ok and not res.positions
+    assert old.read_bytes() == b"old"
 
 
 def test_raw_render_reads_the_original(tmp_path, fake_musescore):
