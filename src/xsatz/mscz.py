@@ -3,7 +3,8 @@
 Some layout needs elements that MusicXML cannot carry into MuseScore, such as a frame that
 exists on the first page only. They are added to MuseScore's own file after the import. The
 parts MuseScore extracts from the score get their style and title block here as well, a group
-score its parts, and the audio export gets its sounds and volumes.
+score its parts, the audio export gets its sounds and volumes, and the export of the bars a
+copy that runs at the same time in every part.
 """
 
 from __future__ import annotations
@@ -217,6 +218,25 @@ def keep_parts(mscz: str | Path, shown: set[int]) -> int:
     entries[entry] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     _write(mscz, entries)
     return hidden
+
+
+def without_pauses(mscz: str | Path, target: str | Path) -> None:
+    """Write ``mscz`` to ``target`` with fermatas and breath marks that take no time.
+
+    Such a mark stands in some parts only and delays every later bar there, so the bars of
+    a part would start at other times than those of the full score. The layout stays the same,
+    because it does not depend on how long a mark is held.
+    """
+    entries, name = _read(Path(mscz))
+    root = ET.fromstring(entries[name])
+    for tag, setting, value in (("Fermata", "timeStretch", "1"), ("Breath", "pause", "0")):
+        for mark in root.iter(tag):
+            found = mark.find(setting)
+            if found is None:
+                found = ET.SubElement(mark, setting)
+            found.text = value
+    entries[name] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    _write(Path(target), entries)
 
 
 def _drop_font_faces(score: ET.Element) -> None:

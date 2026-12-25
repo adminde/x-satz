@@ -10,7 +10,9 @@ from pathlib import Path
 
 from xsatz import musescore
 from xsatz.mscz import add_copyright_frame, shrink_blank_lines
+from xsatz.positions import add_positions
 from xsatz.prepare import PrepareResult, prepare
+from xsatz.xmlinfo import bar_lengths, load
 
 
 @dataclass
@@ -20,6 +22,8 @@ class RenderResult:
     log: str
     prepared: PrepareResult | None = None
     copyright_frame: bool = False
+    # Whether the PDF holds the positions of its bars.
+    positions: bool = False
     # MuseScore's file the PDF was exported from, when it was asked for.
     mscz: Path | None = None
 
@@ -45,9 +49,10 @@ def render(
 
     Without ``out_dir`` the result is written next to ``source``. With ``prepared``
     MuseScore reads a prepared copy of the MusicXML and the copyright goes into a frame on
-    the first page of MuseScore's file before the export. Otherwise MuseScore reads the
-    original once. With ``mscz`` MuseScore's file of a prepared render is written next to
-    the result as well, so that it can be opened and checked in MuseScore.
+    the first page of MuseScore's file before the export, and a PDF gets the positions of
+    its bars. Otherwise MuseScore reads the original once. With ``mscz`` MuseScore's file of
+    a prepared render is written next to the result as well, so that it can be opened and
+    checked in MuseScore.
     """
     source = Path(source)
     out_dir = Path(out_dir) if out_dir is not None else source.parent
@@ -58,7 +63,7 @@ def render(
     styled = ["-S", str(style)] if style else []
     log = ""
     info = None
-    frame = False
+    frame = positions = failed = False
     kept = None
     with tempfile.TemporaryDirectory(prefix="xsatz-") as work:
         if not prepared:
@@ -75,14 +80,27 @@ def render(
                     shutil.copyfile(score, target)
                     kept = target if mscz else None
                 else:
-                    log += _run(["-o", str(target), str(score)])
+                    if fmt == "pdf":
+                        # An old PDF at the target must neither get the positions of the bars nor
+                        # pass for the result when the export fails.
+                        pdf = score.with_suffix(".pdf")
+                        log += _run(["-o", str(pdf), str(score)])
+                        failed = not pdf.exists()
+                        if not failed:
+                            bars = len(bar_lengths(load(source)))
+                            positions = add_positions(score, [(score, pdf)], bars, Path(work))[0]
+                            shutil.copyfile(pdf, target)
+                    else:
+                        log += _run(["-o", str(target), str(score)])
                     if mscz:
                         kept = target.with_suffix(".mscz")
                         shutil.copyfile(score, kept)
     # MuseScore writes one PNG per page as name-1.png, name-2.png, so the target name itself
     # does not exist after a PNG export.
     outputs = [target] if target.exists() else sorted(out_dir.glob(f"{source.stem}-*.{fmt}"))
-    return RenderResult(source, outputs, log[-2000:], info, frame, kept)
+    if failed:
+        outputs = []
+    return RenderResult(source, outputs, log[-2000:], info, frame, positions, kept)
 
 
 def _run(args: list[str]) -> str:

@@ -180,6 +180,8 @@ def _render_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
             print(f"OK    {res.source.name} -> {', '.join(map(str, res.outputs))}")
             if res.mscz and res.mscz not in res.outputs:
                 print(f"      MuseScore file: {res.mscz}")
+            if res.prepared and a.fmt == "pdf" and not res.positions:
+                print("      WARNING: the PDF holds no positions of its bars")
             if logo and a.fmt == "pdf":
                 titles = res.prepared.titles if res.prepared else None
                 block = [titles.label, *titles.lines] if titles else []
@@ -241,6 +243,8 @@ def _parts_files(a: argparse.Namespace, out: Path | None, logo, color) -> int:
             )
             if part.mscz:
                 print(f"      MuseScore file: {part.mscz}")
+            if not part.positions:
+                print("      WARNING: the PDF holds no positions of its bars")
             if logo:
                 stamp = stamp_logo(
                     part.output, logo, color, margin=margin, title_block=[part.name, *lines]

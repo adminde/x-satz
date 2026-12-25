@@ -31,9 +31,10 @@ from xsatz.mscz import (
     shrink_blank_lines,
     system_distance,
 )
+from xsatz.positions import add_positions
 from xsatz.prepare import PrepareResult, part_names, prepare
 from xsatz.render import default_style
-from xsatz.xmlinfo import load
+from xsatz.xmlinfo import bar_lengths, load
 
 MAX_PAGES = 2
 # The systems of a part keep the distance of the part style. Only when that leaves at most
@@ -81,6 +82,8 @@ class Part:
     breaks: int = 0
     # Texts that still run past the right margin.
     beyond_margin: list[str] = field(default_factory=list)
+    # Whether the PDF holds the positions of its bars.
+    positions: bool = False
     # MuseScore's file the PDF was exported from, when it was asked for.
     mscz: Path | None = None
 
@@ -129,7 +132,8 @@ def render_parts(
     After the first export the texts at every rehearsal mark move beside the mark, and the
     part is exported again. A part with a text past the right margin gets a system break
     before the measure of that text and is exported again first. With ``mscz`` MuseScore's
-    file of every part, as its PDF was exported from it, is written next to the PDF.
+    file of every part, as its PDF was exported from it, is written next to the PDF. The
+    finished PDFs hold the positions of their bars.
 
     Every group of ``groups`` that holds some but not all parts of the piece gets a score of
     its own, ``<stem> - <group>.pdf``: the imported score with the other parts hidden, in the
@@ -138,7 +142,8 @@ def render_parts(
     """
     source = Path(source)
     out_dir = Path(out_dir) if out_dir is not None else source.parent
-    chosen = members(groups or [], part_names(load(source)))
+    root = load(source)
+    chosen = members(groups or [], part_names(root))
     out_dir.mkdir(parents=True, exist_ok=True)
     score_style, part_style = default_style(), default_part_style()
     margin, right = _margins(part_style)
@@ -221,6 +226,11 @@ def render_parts(
                 set_system_distance(file, distance)
                 again.append(job)
             pending = again
+        exported = [job for job in jobs if job.file.with_suffix(".pdf").exists()]
+        documents = [(job.file, job.file.with_suffix(".pdf")) for job in exported]
+        found = add_positions(score, documents, len(bar_lengths(root)), Path(work))
+        for job, positions in zip(exported, found, strict=True):
+            job.document.positions = positions
         for job in jobs:
             pdf = job.file.with_suffix(".pdf")
             if pdf.exists():

@@ -90,9 +90,27 @@ def fake_musescore(monkeypatch):
         elif "-j" in args:
             for entry in json.loads(Path(args[args.index("-j") + 1]).read_text("utf-8")):
                 with zipfile.ZipFile(entry["in"]) as archive:
-                    style = ET.fromstring(archive.read("score_style.mss"))
                     mscx = next(n for n in archive.namelist() if n.endswith(".mscx"))
-                    title = ET.fromstring(archive.read(mscx)).findtext(".//Text[style='poet']/text")
+                    root = ET.fromstring(archive.read(mscx))
+                    broken = b"LayoutBreak" in archive.read(mscx)
+                title = root.findtext(".//Text[style='poet']/text")
+                if entry["out"].endswith(".mpos"):
+                    # MuseScore joins the rests of the group while it lays out the page, so its
+                    # file still holds both bars.
+                    drawn = 1 if title == "Percussion" else 2
+                    outlines = "".join(
+                        f'<element id="{n}" x="0" y="0" sx="200" sy="200" page="0"/>'
+                        for n in range(drawn)
+                    )
+                    played = "".join(
+                        f'<event elid="{n}" position="{n * 2000}"/>' for n in range(drawn)
+                    )
+                    Path(entry["out"]).write_text(
+                        f"<s><elements>{outlines}</elements><events>{played}</events></s>"
+                    )
+                    continue
+                with zipfile.ZipFile(entry["in"]) as archive:
+                    style = ET.fromstring(archive.read("score_style.mss"))
                 distance = float(style.findtext("Style/minSystemDistance"))
                 pages, last = PAGES[title](distance)
                 doc = pymupdf.open()
@@ -100,8 +118,6 @@ def fake_musescore(monkeypatch):
                     doc.new_page()
                 _staves(doc[-1], last)
                 # Without a system break the section title of the drums runs off the paper.
-                with zipfile.ZipFile(entry["in"]) as archive:
-                    broken = b"LayoutBreak" in archive.read(mscx)
                 if title == "Drums" and not broken:
                     doc[0].insert_text((560, 100), "Section", fontsize=10)
                 doc.save(entry["out"])
@@ -153,7 +169,7 @@ def test_systems_move_closer_only_to_save_a_page_with_one_or_two_systems(tmp_pat
     # All parts at 12, the drums after their system break with the toms at 10, both one step
     # closer, then the drums at 8 with the toms back at 12. Each export takes every part
     # still in progress.
-    exports = [call for call in fake_musescore if "-j" in call]
+    exports = [call for call in fake_musescore if "-j" in call and call[-1].endswith("job.json")]
     assert len(exports) == 4
     assert res.margin == pytest.approx(0.590551 * 72)
 
@@ -233,6 +249,27 @@ def test_musescore_files_of_the_parts_are_kept_as_exported(tmp_path, fake_musesc
     # The file holds the distance and the system break the PDF was exported with.
     assert float(style.findtext("Style/minSystemDistance")) == FALLBACK_DISTANCES[-1]
     assert render_parts(DORICO_LIKE, tmp_path / "plain").parts[0].mscz is None
+
+
+def test_finished_parts_and_groups_hold_the_positions_of_their_bars(tmp_path, fake_musescore):
+    # The parts of the stand-in have two bars, so the score gets a second one as well.
+    score = ET.parse(DORICO_LIKE)
+    for part in score.getroot().findall("part"):
+        ET.SubElement(part, "measure", number="2")
+    source = tmp_path / "piece.musicxml"
+    score.write(source, encoding="utf-8")
+
+    res = render_parts(source, tmp_path, groups=[Group("Percussion", ["Drum Kit", "Timpani"])])
+
+    documents = res.parts + res.groups
+    assert len(documents) == len(PAGES)
+    for document in documents:
+        assert document.positions
+        found = b"[[0,1,0.0,0.0,1.0,1.0]" + (b"]" if document in res.groups else b",[1,1,")
+        assert found in document.output.read_bytes()
+    # All positions come from one more run at the end.
+    assert sum(call[-1].endswith("positions.json") for call in fake_musescore) == 1
+    assert not render_parts(DORICO_LIKE, tmp_path / "other").parts[0].positions
 
 
 def test_every_group_with_some_of_the_parts_gets_a_score_of_its_own(tmp_path, fake_musescore):

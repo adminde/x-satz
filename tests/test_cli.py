@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from xsatz.cli import main
+from xsatz.prepare import prepare
 
 FIXTURE = Path(__file__).parent / "fixtures" / "entchen.musicxml"
 
@@ -12,7 +13,7 @@ def test_info_command(capsys):
     assert "Trombone" in capsys.readouterr().out
 
 
-def _parts_with_theme(monkeypatch, tmp_path, pages=2):
+def _parts_with_theme(monkeypatch, tmp_path, pages=2, positions=True):
     """Run ``parts`` with stand-ins and return the logo, colour and mscz wish they get."""
     from xsatz import musescore, parts, theme
 
@@ -22,12 +23,14 @@ def _parts_with_theme(monkeypatch, tmp_path, pages=2):
         stamped.update(mscz=mscz, groups=groups)
         pdf = tmp_path / "piece - Horn.pdf"
         pdf.write_text("pdf")
-        found = parts.PartsResult(Path(source), [parts.Part("Horn", pdf, pages, 12.0)], "")
+        found = parts.PartsResult(
+            Path(source), [parts.Part("Horn", pdf, pages, 12.0, positions=positions)], ""
+        )
         found.margin, found.group_margin = 42.0, 36.0
         for group in groups:
             score = tmp_path / f"piece - {group.name}.pdf"
             score.write_text("pdf")
-            found.groups.append(parts.Part(group.name, score, 5, 12.0))
+            found.groups.append(parts.Part(group.name, score, 5, 12.0, positions=True))
         return found
 
     def stamp_logo(pdf, logo, color=None, **options):
@@ -80,6 +83,16 @@ def test_parts_command_warns_about_parts_longer_than_two_pages(tmp_path, monkeyp
     out = capsys.readouterr().out
     assert "piece - Horn.pdf: 3 pages, system distance 12 sp" in out
     assert "WARNING: Horn needs more than 2 pages" in out
+
+
+def test_parts_command_warns_about_sheets_without_the_positions_of_the_bars(
+    tmp_path, monkeypatch, capsys
+):
+    _parts_with_theme(monkeypatch, tmp_path, positions=False)
+
+    assert main(["parts", str(FIXTURE)], settings_file=None) == 0
+
+    assert "WARNING: the PDF holds no positions of its bars" in capsys.readouterr().out
 
 
 def test_parts_command_builds_the_scores_of_the_groups_of_the_settings(
@@ -269,3 +282,20 @@ def test_options_of_a_distribution_that_cannot_work_are_errors(
     assert main(args, settings_file=settings) == 2
 
     assert message in capsys.readouterr().out
+
+
+def test_render_command_warns_about_a_score_without_the_positions_of_the_bars(
+    tmp_path, monkeypatch, capsys
+):
+    from xsatz import musescore, render
+
+    def rendered(source, *args, **kwargs):
+        prepared = prepare(FIXTURE, tmp_path / "copy.musicxml")
+        return render.RenderResult(Path(source), [tmp_path / "score.pdf"], "", prepared)
+
+    monkeypatch.setattr(musescore, "version", lambda: "MuseScore 4")
+    monkeypatch.setattr(render, "render", rendered)
+
+    assert main(["render", str(FIXTURE)], settings_file=None) == 0
+
+    assert "WARNING: the PDF holds no positions of its bars" in capsys.readouterr().out
