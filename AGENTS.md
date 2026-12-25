@@ -188,7 +188,7 @@ src/xsatz/
   distribute.py # copies of the files of a piece in the folders of the sections (ADR 0008)
   archive.py    # piece folder into the archive, its copies in the sections deleted (ADR 0008)
   tags.py       # tags of the MP3s that are distributed, with mutagen (ADR 0008)
-  chapters.py   # times of the bars and rehearsal marks in the MP3s (ADR 0007)
+  chapters.py   # times of the bars, rehearsal and tempo marks in the MP3s (ADR 0007)
   styles/       # score.mss and part.mss, the styles shipped with the package
 tests/          # pytest, fixtures: entchen.musicxml (public domain), dorico_like.musicxml (self-made)
 tools/gates/    # the gate, check.py

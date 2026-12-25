@@ -299,7 +299,8 @@ def _audio_files(a: argparse.Namespace, out: Path | None) -> int:
         for shaped in res.shaped:
             print(f"      plays the shaped SoundFont {shaped}")
         if res.timing:
-            print(f"      {len(res.timing.bars)} bars timed")
+            timed = f"{len(res.timing.bars)} bars and {len(res.timing.tempi)} tempo marks timed"
+            print(f"      {timed}")
             for chapter in res.timing.chapters:
                 print(f"      chapter at {chapter.start_ms / 1000:7.1f} s: {chapter.title}")
         elif res.untimed:

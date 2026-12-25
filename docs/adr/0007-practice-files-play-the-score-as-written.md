@@ -1,6 +1,7 @@
 # 0007. Practice files play the score as written unless the band configures them
 
 Date: 2026-12-24
+Amended: 2026-12-25
 
 ## Status
 
@@ -95,6 +96,11 @@ their own, because many players list every chapter and a hundred bars would bury
 mark on the first bar starts its chapter at the beginning, so that it holds the count-in.
 Music that repeats or jumps gets no times, because a bar then plays at two times.
 
+With the times go the tempo marks as the score writes them, each with its note value, so that
+a player can show the tempo in beats per minute and let a musician set a slower one. The
+tempo MuseScore plays between two marks, in a ritardando for example, is not written down,
+nor is a change that the score marks with words alone.
+
 Sounds, transpositions, count-in, softness and reverb are settings of the band, by instrument
 sound with the most specific entry winning, or by part. A family of instruments passes its
 sound on to its instruments, which may change it, and a family with instruments of its own
@@ -120,3 +126,8 @@ the band, not a dependency of X-Satz. The mixer settings are not a documented in
 MuseScore, so every update is checked by listening. A unison of parts sounds as one part,
 softer than two players, while the MIDIs keep every note. The settings are not checked
 against the instrument sounds of a score, so an entry that never matches has no effect.
+
+## Amendments
+
+- 2026-12-25: The MP3s carry the tempo marks of the score beside the times of the bars, so that
+  a player can set the tempo in beats per minute. Approved by the maintainer.

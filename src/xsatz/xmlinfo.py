@@ -137,6 +137,22 @@ def timeline(
     return notes, longest
 
 
+def place_in_measure(measure: ET.Element, element: ET.Element, divisions: int) -> Fraction:
+    """Where the direction ``element`` of ``measure`` stands, in quarters from its start.
+
+    MusicXML writes a direction between the notes at its place, or anywhere before with an
+    offset. An offset to before the measure counts as its start.
+    """
+    position = Fraction(0)
+    for child in measure:
+        if child is element:
+            break
+        if child.find("chord") is None and child.tag in ("note", "backup", "forward"):
+            duration = Fraction(int(child.findtext("duration") or 0), divisions)
+            position += -duration if child.tag == "backup" else duration
+    return max(position + Fraction(element.findtext("offset") or 0) / divisions, Fraction(0))
+
+
 def measure_divisions(measure: ET.Element, current: int) -> int:
     """The divisions of a quarter from ``measure`` on, ``current`` unless it sets new ones."""
     return int(measure.findtext("attributes/divisions") or current)

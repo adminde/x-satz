@@ -8,8 +8,10 @@ from mutagen.id3 import CHAP, ID3, TXXX
 
 from xsatz.chapters import (
     BARS_FRAME,
+    TEMPI_FRAME,
     Bar,
     Chapter,
+    Tempo,
     Timing,
     bar_starts,
     milliseconds,
@@ -17,6 +19,7 @@ from xsatz.chapters import (
     rehearsal_marks,
     repeats,
     tempo_map,
+    tempo_marks,
     timing,
     timing_frames,
     with_timing,
@@ -69,6 +72,14 @@ def midi(division: int, tempi: list[tuple[int, int]]) -> bytes:
 
 def words(text: str) -> str:
     return f"<direction><direction-type><words>{text}</words></direction-type></direction>"
+
+
+def metronome(per_minute: str, beat: str = "quarter", dots: int = 0) -> str:
+    return (
+        f"<direction><direction-type><metronome><beat-unit>{beat}</beat-unit>"
+        f"{'<beat-unit-dot/>' * dots}<per-minute>{per_minute}</per-minute></metronome>"
+        "</direction-type></direction>"
+    )
 
 
 def test_every_rehearsal_mark_is_a_chapter_with_its_title_if_it_has_one():
@@ -130,6 +141,63 @@ def test_the_count_in_belongs_to_no_bar():
 
     assert found.bars == [Bar("1", 2000, 4000), Bar("2", 4000, 6000)]
     assert found.chapters == [Chapter("1 – Intro", 0, 4000), Chapter("2", 4000, 6000)]
+
+
+def test_every_tempo_mark_is_read_with_its_place_and_its_beat():
+    note = "<note><duration>1</duration></note>"
+    chord = "<note><chord/><duration>1</duration></note>"
+    root = score(
+        metronome("108"),
+        note + chord + note + metronome("ca. 72.5", "eighth", 1),
+        metronome("fast"),
+        "<direction><direction-type><metronome><beat-unit>quarter</beat-unit>"
+        "<beat-unit>half</beat-unit></metronome></direction-type></direction>",
+        metronome("60", "half").replace("</direction>", "<offset>2</offset></direction>"),
+    )
+
+    # A mark without a number, and one that sets two notes equal, name no tempo.
+    assert tempo_marks(root) == [
+        (0, Fraction(0), "quarter", 0, 108),
+        (1, Fraction(2), "eighth", 1, 72.5),
+        (4, Fraction(2), "half", 0, 60),
+    ]
+
+
+def test_odd_tempo_marks_are_read_as_far_as_they_can_be():
+    before = metronome("80").replace("</direction>", "<offset>-1</offset></direction>")
+    broken = metronome("90").replace("</direction>", "<offset>soon</offset></direction>")
+
+    assert tempo_marks(score(before, broken, metronome("72,5"))) == [
+        (0, 0, "quarter", 0, 80),
+        (2, 0, "quarter", 0, 72.5),
+    ]
+
+
+def test_a_tempo_mark_in_several_parts_counts_once():
+    root = score(metronome("100"), "")
+    second = score(metronome("100"), metronome("80")).find("part")
+    second.set("id", "P2")
+    root.append(second)
+
+    assert tempo_marks(root) == [(0, 0, "quarter", 0, 100), (1, 0, "quarter", 0, 80)]
+
+
+def test_every_tempo_mark_starts_where_it_stands():
+    source = score(metronome("120"), "", metronome("60"))
+    played = score("", metronome("120"), "", metronome("60"))
+
+    found = timing(source, played, 1, midi(480, [(0, 500_000), (3 * 1920, 1_000_000)]))
+
+    # The first tempo holds for the count-in as well, which plays in the tempo of bar 1.
+    assert found.tempi == [Tempo(0, 120, "quarter", 0), Tempo(6000, 60, "quarter", 0)]
+
+
+def test_a_tempo_later_than_the_first_bar_starts_there():
+    root = score("", metronome("60"))
+
+    found = timing(root, root, 0, midi(480, [(1920, 1_000_000)]))
+
+    assert found.tempi == [Tempo(2000, 60, "quarter", 0)]
 
 
 def test_an_empty_bar_lasts_as_long_as_its_time_signature():
@@ -196,6 +264,7 @@ def test_music_without_marks_gets_bars_and_music_with_repeats_nothing():
 TIMES = Timing(
     [Bar("1", 0, 2000), Bar("2", 2000, 4000), Bar("3", 4000, 6000)],
     [Chapter("1 – Intro", 0, 2000), Chapter("2", 2000, 6000)],
+    [Tempo(0, 120, "quarter", 0)],
 )
 
 
@@ -209,6 +278,19 @@ def test_the_marks_are_chapters_and_the_bars_a_text_frame():
     assert len(tags.getall("CHAP")) == 2
     assert read_timing(data) == TIMES
     assert read_timing(MP3) is None
+
+
+def test_the_tempi_are_a_text_frame_that_is_read_again():
+    found = Timing(
+        [Bar("1", 0, 2000)], [], [Tempo(0, 108, "quarter", 0), Tempo(900, 72.5, "eighth", 1)]
+    )
+
+    data = with_timing(MP3, found)
+
+    text = ID3(BytesIO(data)).get(f"TXXX:{TEMPI_FRAME}").text[0]
+    assert text == '[[0,108,"quarter",0],[900,72.5,"eighth",1]]'
+    assert read_timing(data) == found
+    assert read_timing(with_timing(data, Timing(found.bars, []))).tempi == []
 
 
 def test_music_without_marks_gets_no_table_of_contents():
