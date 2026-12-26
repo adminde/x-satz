@@ -88,7 +88,7 @@ def rehearsal_marks(root: ET.Element) -> list[tuple[int, str]]:
     """The index of every bar with a rehearsal mark, and the name of its chapter.
 
     The name is the mark, followed by the section title if one stands beside it, as in
-    "30 – Finale". ``root`` is the MusicXML as Dorico exports it, before ``xsatz.prepare``
+    "30. Finale". ``root`` is the MusicXML as Dorico exports it, before ``xsatz.prepare``
     splits its directions. Dorico writes a section title in the same direction as its
     rehearsal mark, so only the words of that direction make the title. Other texts in the
     bar, such as a tempo text or "Solo", do not.
@@ -108,7 +108,7 @@ def rehearsal_marks(root: ET.Element) -> list[tuple[int, str]]:
                     for w in direction.findall("direction-type/words")
                     if w.text and w.text.strip()
                 ]
-                marks[index] = " – ".join([label, " ".join(words)] if words else [label])
+                marks[index] = ". ".join([label, " ".join(words)] if words else [label])
                 break
     return sorted(marks.items())
 

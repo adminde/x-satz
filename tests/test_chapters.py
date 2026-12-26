@@ -86,7 +86,7 @@ def test_every_rehearsal_mark_is_a_chapter_with_its_title_if_it_has_one():
     root = score(mark("1", "Intro"), "", mark("3"), mark("4", "Song"), mark(""))
 
     # A mark without text takes the number of its bar.
-    assert rehearsal_marks(root) == [(0, "1 – Intro"), (2, "3"), (3, "4 – Song"), (4, "5")]
+    assert rehearsal_marks(root) == [(0, "1. Intro"), (2, "3"), (3, "4. Song"), (4, "5")]
 
 
 def test_only_the_words_beside_the_mark_make_the_title():
@@ -97,7 +97,7 @@ def test_only_the_words_beside_the_mark_make_the_title():
     )
     root = score(mark("1", "Song") + tempo + words("cresc."), words("Solo") + mark("2"))
 
-    assert rehearsal_marks(root) == [(0, "1 – Song"), (1, "2")]
+    assert rehearsal_marks(root) == [(0, "1. Song"), (1, "2")]
 
 
 def test_repeats_and_jumps_are_found():
@@ -130,7 +130,7 @@ def test_every_bar_is_timed_and_every_chapter_starts_at_its_bar():
         Bar("4", 6000, 8000),
     ]
     # Only a mark on the first bar would start at the beginning, with the count-in.
-    assert found.chapters == [Chapter("2 – Intro", 2000, 6000), Chapter("4", 6000, 8000)]
+    assert found.chapters == [Chapter("2. Intro", 2000, 6000), Chapter("4", 6000, 8000)]
 
 
 def test_the_count_in_belongs_to_no_bar():
@@ -140,7 +140,7 @@ def test_the_count_in_belongs_to_no_bar():
     found = timing(source, sounding, 1, midi(96, [(0, 500_000)]))
 
     assert found.bars == [Bar("1", 2000, 4000), Bar("2", 4000, 6000)]
-    assert found.chapters == [Chapter("1 – Intro", 0, 4000), Chapter("2", 4000, 6000)]
+    assert found.chapters == [Chapter("1. Intro", 0, 4000), Chapter("2", 4000, 6000)]
 
 
 def test_every_tempo_mark_is_read_with_its_place_and_its_beat():
@@ -263,7 +263,7 @@ def test_music_without_marks_gets_bars_and_music_with_repeats_nothing():
 
 TIMES = Timing(
     [Bar("1", 0, 2000), Bar("2", 2000, 4000), Bar("3", 4000, 6000)],
-    [Chapter("1 – Intro", 0, 2000), Chapter("2", 2000, 6000)],
+    [Chapter("1. Intro", 0, 2000), Chapter("2", 2000, 6000)],
     [Tempo(0, 120, "quarter", 0)],
 )
 

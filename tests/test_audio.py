@@ -146,7 +146,7 @@ def test_every_mp3_gets_the_times_of_the_bars_and_rehearsal_marks(tmp_path, fake
     res = render_audio(DORICO_LIKE, tmp_path, AudioSettings(count_in=CountIn()))
 
     # The fixture marks bar 1 with "1" and the title "Intro". Its chapter holds the count-in.
-    assert [(c.title, c.start_ms) for c in res.timing.chapters] == [("1 – Intro", 0)]
+    assert [(c.title, c.start_ms) for c in res.timing.chapters] == [("1. Intro", 0)]
     assert [b.number for b in res.timing.bars] == ["1"]
     for mp3 in [res.full, *(p.mp3 for p in res.practice)]:
         assert read_timing(mp3.read_bytes()) == res.timing
@@ -201,7 +201,7 @@ def test_the_bars_start_after_the_count_in(tmp_path, fake_musescore):
     # of the count-in, 8 quarters, bar 2 with the mark "2" and the title "Song" 4 later.
     assert res.sounds.count_in_bars == 2
     assert res.timing.bars == [Bar("1", 4000, 6000), Bar("2", 6000, 8000)]
-    assert res.timing.chapters == [Chapter("1 – Intro", 0, 6000), Chapter("2 – Song", 6000, 8000)]
+    assert res.timing.chapters == [Chapter("1. Intro", 0, 6000), Chapter("2. Song", 6000, 8000)]
     assert [g.name for g in res.groups] == ["Low"]
     for mp3 in [res.full, *(p.mp3 for p in res.practice + res.groups)]:
         assert read_timing(mp3.read_bytes()) == res.timing
